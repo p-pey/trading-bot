@@ -1,6 +1,8 @@
 import { HOUR } from '../../src/domain';
 import { outcome, type Issued } from '../../src/outcomes';
-import { read, num } from '../read';
+import { read } from '../read';
+import { num, signed } from '../ui/format';
+import { EmptyState, PageIntro, Status } from '../ui/primitives';
 export default function Performance() {
   const now = Date.now(),
     groups = read((db) => {
@@ -34,37 +36,51 @@ export default function Performance() {
     }, []);
   return (
     <>
-      <h1>Signal outcomes</h1>
-      <p>
-        Past seven days · Four-hour observed midpoint changes · Baselines use the same measured
-        calls.
-      </p>
-      {groups.length ? (
-        <table>
-          <thead>
-            <tr>
-              <th>Direction</th>
-              <th>Measured</th>
-              <th>Direction correct</th>
-              <th>Median signed move</th>
-            </tr>
-          </thead>
-          <tbody>
-            {groups.map((g) => (
-              <tr key={g.label}>
-                <td>{g.label}</td>
-                <td>{g.count}</td>
-                <td>{num(g.hit)}%</td>
-                <td>{num(g.median)}%</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <aside>
-          Awaiting directional signals with fresh quotes at issuance and four hours later.
-        </aside>
-      )}
+      <PageIntro label="Performance" title="Signal outcomes">
+        Four-hour observed midpoint changes over the past seven days.
+      </PageIntro>
+      <section className="glass data-panel enter">
+        <div className="panel-heading">
+          <div>
+            <h2>Measured outcomes</h2>
+            <p>Baselines use the same measured calls.</p>
+          </div>
+        </div>
+        {groups.length ? (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Direction or baseline</th>
+                  <th scope="col">Measured</th>
+                  <th scope="col">Direction correct</th>
+                  <th scope="col">Median signed move</th>
+                </tr>
+              </thead>
+              <tbody>
+                {groups.map((group) => (
+                  <tr key={group.label}>
+                    <th scope="row">
+                      {group.label === 'BULLISH' || group.label === 'BEARISH' ? (
+                        <Status state={group.label} />
+                      ) : (
+                        group.label
+                      )}
+                    </th>
+                    <td className="tabular">{group.count}</td>
+                    <td className="tabular">{num(group.hit)}%</td>
+                    <td className="tabular">{signed(group.median)}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState icon="chart" title="Awaiting measured outcomes">
+            <p>A directional signal needs fresh quotes at issuance and four hours later.</p>
+          </EmptyState>
+        )}
+      </section>
     </>
   );
 }
