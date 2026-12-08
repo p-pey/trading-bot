@@ -1,0 +1,33 @@
+{
+  "name": "market-signal-observatory",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.18.0"
+  },
+  "scripts": {
+    "dev": "node scripts/launch.mjs dev",
+    "start": "node scripts/launch.mjs start",
+    "demo": "node scripts/launch.mjs demo",
+    "worker": "node src/worker.ts",
+    "build": "next build --webpack",
+    "test": "node --test --test-isolation=none tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "probe": "node scripts/probe.ts"
+  },
+  "dependencies": {
+    "next": "16.4.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "reflect-metadata": "0.2.2",
+    "saxes": "6.0.0",
+    "tsyringe": "4.10.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3"
+  }
+}

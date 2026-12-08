@@ -1,0 +1,53 @@
+# Crypto signal scanner implementation plan
+
+## Product and first run
+
+Build a local, continuously running research tool for one operator. Rank 100 liquid spot cryptocurrencies, issue directional signals with a four-hour outlook, and show exactly which observations drove each decision. The product is signal-only. Use free, public, read-only data endpoints that work without credentials. Run locally on the operator’s computer. Exclude wallets, exchange accounts, trading keys, order placement, and paper trading from the implementation. All financial decisions stay with the operator.
+
+Use TypeScript throughout. After installing dependencies with `npm ci`, one `npm run dev` command should migrate a local SQLite database, start a persistent Node worker and a Next.js App Router dashboard, print the local URL, and begin collecting. Show progress immediately, including pairs discovered, histories ready, feed status, and next evaluation. Restarting should resume collection. Closing the browser should have no effect on the worker.
+
+## Universe and free data
+
+“100 coins” means the 100 eligible Kraken USD spot assets with the highest trailing 24-hour dollar turnover. Refresh daily at 00:05 UTC using tradable pairs and the bulk ticker. Compute turnover as 24-hour base volume times 24-hour VWAP. Use the rolling 24-hour fields. Exclude inactive pairs, stablecoins, fiat, wrapped duplicates, and leveraged or tokenized securities using a versioned exclusion file. Resolve aliases such as XBT/BTC to stable internal IDs. Save each membership snapshot. If fewer qualify, show the actual count and exclusions. [Kraken spot ticker](https://docs.kraken.com/api-reference/market-data/get-ticker-information)
+
+| Input | Collector and initial schedule | Use |
+| --- | --- | --- |
+| Prices and liquidity | Bulk Kraken spot tickers every 60 seconds. Request hourly OHLC for each selected pair after the hour. | Price, bid/ask spread, volume, trend and volatility. Discard the final unfinished candle and store closed bars locally. Kraken returns at most 720 recent bars. [OHLC reference](https://docs.kraken.com/api-reference/market-data/get-ohlc-data) |
+| News | Poll Cointelegraph and CoinDesk RSS every five minutes where accessible. Use conditional requests, a timeout and a configurable feed list. | Save permitted headline metadata, publication time, first-seen time, publisher and original link. Validate feeds at startup and check publisher terms before redistribution. [Cointelegraph feed](https://cointelegraph.com/rss) · [CoinDesk feed](https://www.coindesk.com/arc/outboundfeeds/rss/) |
+| Sentiment | Analyze English headlines locally with versioned phrase and negation rules. Fetch the Alternative.me index daily. | Headline tone is asset-specific. Show the index once as Bitcoin market context with adjacent attribution. [Index and usage terms](https://alternative.me/crypto/fear-and-greed-index/) |
+| Funds and positioning | Poll Kraken's bulk derivatives ticker every five minutes. Match one perpetual contract per underlying using instrument metadata. | Show funding and changes in open interest where available. Preserve contract units and normalize funding to a documented rate and interval before comparing. [Derivatives tickers](https://docs.kraken.com/api-reference/market-data/get-tickers) |
+
+Here “funds” covers spot money-flow indicators and derivatives positioning. Actual ETF subscriptions, redemptions or protocol fundamentals would require distinct datasets. Label every proxy. A coin can have spot coverage and no matching perpetual.
+
+At 100 assets the default schedule needs about 2,400 candle reads and 1,440 bulk spot reads per day, plus 288 bulk derivatives reads and 288 polls per RSS feed. Use independent provider queues, an initial spot pace of one request per second, bounded retries with jitter, and Retry-After when supplied. Spread candle reads over the first few minutes of the hour. Measure throttling on the user's network during setup. One failed source should only degrade the inputs it supplies.
+
+## Decision rules for the first implementation
+
+Treat these explicit defaults as hypotheses to test. Evaluate once per closed UTC hour. Use one decision cutoff five minutes after the close. Use only inputs available by that cutoff, including a stored fresh spread. If a pair misses the cutoff, record a skipped decision. Refresh displayed prices independently.
+
+1. **Technicals (45 points).** Average two signed values, the sign of EMA20 minus EMA50 and the sign of the six-hour close-to-close return. Require 100 consecutive closed hourly candles. Display ATR14 as a volatility measure alongside the signal.
+2. **Funds (25 points).** Allocate 15 points to 20-bar Chaikin Money Flow, scaled by dividing by 0.25 and clipping to [-1,1]. Handle a flat candle as zero money-flow volume and a zero total volume as missing. Allocate 10 points to the sign of the hourly price change when matched contract open interest rises over the same hour, otherwise zero. Show normalized funding as context until enough observations exist to test a crowding rule.
+3. **News events (20 points).** Match coin names and unambiguous aliases, requiring context for tickers such as ONE. Deduplicate syndicated headlines by normalized URL and similar title. Use a reviewed event dictionary, for example confirmed listing (+1), delisting or exploit (−1). Ignore rumors, negated events and events with ambiguous targets. Sum signed events over 24 hours, halve influence every six hours and clip to [-1,1].
+4. **Sentiment (10 points).** On matched headlines without a scored event, average signed tone using the same age decay. Keep the matched phrases for inspection. Empty news windows on healthy feeds contribute zero. A failed collector is missing evidence. Count a headline in at most one component.
+
+Multiply each component by its point allocation and sum. Missing components contribute no points and their weights remain visible as unavailable. Never rescale the remaining weights. Report usable weight out of 100 as coverage. For example, positive technicals (+45), CMF of 0.20 (+12), and no other directional evidence yield +57. That crosses the initial bullish threshold if the quality gates pass.
+
+Issue BULLISH at +55 or higher, BEARISH at −55 or lower, and WATCH between them. Require at least 70 points of available inputs, a valid latest closed bar, and a positive bid and ask with spread at most 0.5% and quote age under three minutes. Otherwise emit INSUFFICIENT DATA with the reason. Treat derivatives older than 15 minutes and news collectors with no successful poll for 20 minutes as unavailable. Store signal strength separately from coverage. Neither measure is a probability. Each decision supersedes the last and expires at the next scheduled decision. Four hours is the outcome measurement horizon.
+
+## Components and dashboard
+
+Use npm workspaces with `apps/web` (Next.js), `apps/worker` (scheduler, adapters and jobs), and `packages/core` (schemas, identifiers and pure scoring functions). Use SQLite WAL on a persistent local volume with one worker writer. The dashboard reads through server-side route handlers. Browser tabs never initiate provider jobs.
+
+Persist assets, universe memberships, candles, quote and positioning observations, articles, article matches, provider health, decision runs, signals and observed price changes. Index by asset and UTC time. Record observed time and first availability separately. Key signals by asset, hour and strategy version. Save feature values, missing reasons, contributing article IDs, config version, cutoff and issue time. Upsert ingestion records and publish completed runs atomically. Keep a worker lock and recover interrupted jobs. On waking after downtime, mark gaps and backfill candles within provider history limits.
+
+- **Overview** at `/` shows a sortable, searchable table with coin, price, signal, score, coverage, spread and age. Show scan time, eligible count, and filters for direction and stale data. Refresh from local storage every minute through the server.
+- **Coin detail** at `/coins/[id]` shows candles, decision markers, component contributions, linked headlines, funding, open interest, expiry and prior outcomes. Explain WATCH and missing data as clearly as directional calls.
+- **Health and evaluation** at `/health` and `/performance` show worker heartbeat, source lag, retries, gaps, outcomes by direction and coverage, and baseline comparisons. The UI must distinguish a stopped worker from a quiet market.
+
+## Delivery sequence and acceptance
+
+1. **Prove the feeds.** Implement provider probes, inspect sample payloads, verify units, measure eligible coin count, check for regional restrictions and report success or failure for each source. Save small fixtures for offline tests.
+2. **Deliver a working vertical slice.** Run BTC and ETH from discovery through persisted hourly decisions to the dashboard. Test closed-candle selection, ambiguous headlines, duplicate stories, missing perpetuals, feed outages and restart during ingestion.
+3. **Scale to 100.** Enable daily selection, scheduled polling, rate controls and health views. A full hourly scan must account for every selected asset exactly once, including explicit skips. Verify that opening multiple dashboard tabs leaves upstream request counts unchanged.
+4. **Evaluate before interpreting performance.** Replay saved observations and historical membership chronologically. Backfilled candles may support a separately labeled technical-only study. Start full-model forward evaluation when news and positioning collection begins. Measure the percentage change in the public bid/ask midpoint from signal issuance to four hours later. At each timestamp use the most recent quote already observed within three minutes. Mark the outcome unavailable if either quote is missing. Count a directional hit when the observed change has the predicted sign.
+5. **Compare and deliver.** Use chronological tuning and untouched evaluation windows separated by at least the four-hour outcome horizon. Compare against technical-only and always-bullish baselines on identical eligible times. Report sample count, coverage, directional accuracy, median observed price change by signal direction and performance by asset and market regime. Supply a README, sample configuration, migrations, tests, and a reproducible fixture demo. Completion means a fresh local install starts both processes, shows traceable decisions, survives a restart and reports missing inputs honestly. Verify the full workflow on a clean install with no credentials or billing setup.
