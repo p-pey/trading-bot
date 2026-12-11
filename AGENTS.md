@@ -1,31 +1,40 @@
-# Repository Guidelines
+# Project agent instructions
 
-## Project Structure & Module Organization
+Follow explicit user instructions and inspect relevant code before changing it. The repository is the source of truth. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the current layout and data flow. These guidelines adapt the owner's ap-shahr-banking design principles to Next.js and Go; do not copy that project's transport or dependency-injection framework.
 
-This repository is currently a starting workspace: no application source, tests, assets, or dependency manifests are present. The root contains environment-managed directories (`.agents/`, `.codex/`, `.aws/`, and `.git/`); do not use these for application code.
+## Workflow
 
-When introducing the implementation, keep source code in `src/`, automated tests in `tests/`, and non-code resources in `assets/` where appropriate. Group modules by responsibility and document the resulting layout in `README.md`. These paths are proposed conventions, not existing directories.
+- Identify the feature and inspect its implementation and shared code. Search for existing components, loaders, hooks, endpoints, constants, types, and utilities before creating another.
+- Make the smallest complete change. Preserve unrelated work and public interfaces. Do not reorganize unrelated features.
+- Keep feature UI, orchestration, state, constants, types, and utilities with the feature. Put genuinely shared code in shared modules. HTTP endpoint access belongs in `frontend/src/api`.
+- Use clear names and explicit types. Avoid unvalidated `any`, unnecessary assertions, speculative abstractions, and comments that repeat code. Explain business constraints and non-obvious workarounds.
+- Verify relevant behavior, types, formatting, and tests. Report checks, limitations, and risks. Update architecture and API documentation when contracts or ownership change.
+- Never put application code in `.agents`, `.codex`, `.aws`, or `.git`. Never commit credentials, private configuration, databases, binaries, or generated build output.
 
-## Build, Test, and Development Commands
+## Design boundaries
 
-No build, test, or local development commands are configured yet. Do not assume commands such as `npm test` or `make build` are available.
+- Keep React components declarative, with explicit props and one component per new file. Move meaningful client orchestration to feature hooks; move server-side orchestration to feature loaders. Presentational components need no hook. Preserve existing shared component exports unless the feature requires changing them.
+- Hooks use the established data layer. Server loaders use `frontend/src/api`; components must not open databases or collect provider data. Keep business rules independent of React, HTTP, SQLite, and environment access.
+- Go owns ingestion, persistence, scheduled decisions, outcomes, and the quote relay. Next.js owns rendering, UI state, and request-specific RTM scenario analysis. Do not reintroduce a TypeScript worker.
+- Apply SOLID through cohesive responsibilities, consumer-owned interfaces, explicit dependencies, substitutable adapters, and composition. Avoid inheritance simulations, generic service/repository frameworks, service locators, and interfaces without a consumer.
+- Follow one-way dependencies and existing state management. Add layers only when they solve an actual need.
 
-When selecting a toolchain, add its dependency manifest and lockfile, then document exact installation, development, build, and test commands in `README.md`. Prefer reproducible commands that work from the repository root.
+## Contracts
 
-## Coding Style & Naming Conventions
+- The implemented Go read contract is documented in [docs/API.md](docs/API.md). Use typed requests/responses and validate external data at boundaries. Preserve Unix-millisecond timestamps, nullability, cutoff semantics, and schema version compatibility.
+- Frontend work can proceed against a clearly identified development fixture when a future endpoint is unavailable. State assumed fields and behavior explicitly. Never present mocks as implemented services or allow automatic fixture fallback in production.
+- If a response forces fragile joins, repeated requests, or complicated lookups, identify the missing field and propose a contract change. Keep request-specific presentation transforms in loaders; collection and persistent business operations remain in Go.
 
-No language, formatter, or linter has been selected. Configure the chosen language's standard formatting and linting tools alongside the first implementation. Use consistent indentation, descriptive names, and small modules with clear responsibilities. Follow the language's established naming conventions and avoid introducing competing styles.
+## Validation and scope
 
-## Testing Guidelines
+- Node.js 24.18+ and Go 1.24+ with a C compiler are required. Dependencies are locked in `package-lock.json`, `backend/go.mod`, and `backend/go.sum`.
+- Run `npm run typecheck`, `npm test`, `npm run lint`, and `npm run build` for a backend migration. For smaller changes, run the relevant subset.
+- Go formatting is `gofmt`; Go static analysis is `go vet`; concurrency verification is `go test -race`. Keep Go tests beside their packages, following Go conventions. Cross-language fixtures and frontend tests belong in `frontend/tests/`.
+- Use concise imperative commit subjects. PR descriptions explain changed behavior, purpose, validation, configuration/migration steps, and remaining limitations. Include screenshots for intentional visible UI changes.
 
-No testing framework or coverage threshold exists. Add a suitable framework with the first executable functionality. Name tests after the behavior they verify, follow the framework's discovery conventions, and cover failure paths as well as successful execution. Include a regression test with each bug fix when practical.
+## Scoped guidance
 
-## Commit & Pull Request Guidelines
-
-Git history is unavailable in this workspace, so no existing commit convention can be inferred. Use concise, imperative commit subjects, such as `Add configuration loader`.
-
-Pull requests should describe the change, its purpose, and validation performed. Link relevant issues and include screenshots for visible interface changes. Identify any required configuration or migration steps.
-
-## Security & Configuration
-
-Keep credentials, tokens, and private configuration out of version control. Provide placeholder configuration examples when needed, and exclude local secrets and generated artifacts through `.gitignore`.
+- [frontend/app/AGENTS.md](frontend/app/AGENTS.md): routes and React UI.
+- [frontend/src/AGENTS.md](frontend/src/AGENTS.md): frontend source and feature ownership.
+- [backend/AGENTS.md](backend/AGENTS.md): Go backend design and operations.
+- [frontend/tests/AGENTS.md](frontend/tests/AGENTS.md): regression and migration validation.

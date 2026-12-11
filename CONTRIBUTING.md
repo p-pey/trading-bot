@@ -1,7 +1,7 @@
-# Contributor workflow
+# Contributing
 
-Read AGENTS.md, ARCHITECT.md and IMPLEMENTATION_PLAN.md before changing behavior. Treat provider payloads as untrusted observations. Preserve event and availability times, explicit units and immutable asset identifiers.
+Read [AGENTS.md](AGENTS.md) and [ARCHITECTURE.md](ARCHITECTURE.md) before changing a feature. Preserve unrelated work, reuse the feature's existing abstractions, and keep components declarative. Go owns the persistent backend; Next.js owns frontend integration.
 
-Keep strategy changes in the domain layer and version their output. Put provider-specific field names in adapters. Register concrete dependencies in the worker composition root. Extend small ports when a caller needs new behavior. Keep the web process read-only.
+Use the commands and toolchain described in [docs/OPERATIONS.md](docs/OPERATIONS.md). Format Go with `gofmt`, run `go vet`, and test with the race detector. Run TypeScript checks and relevant frontend tests. Add regression coverage for failures and preserve cutoff/issuance semantics. Update API documentation for contract changes.
 
-Run npm test, npm run typecheck and npm run build before submitting a change. Exercise the offline demo when touching the worker or dashboard. Include a fixture for provider regressions and report any live checks that the environment prevented.
+Keep secrets, generated files, and databases out of commits. Use concise imperative commit subjects. PRs describe the problem, resulting behavior, validation, required configuration or migration, and material limitations. Include screenshots for visible interface changes.

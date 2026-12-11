@@ -6,28 +6,24 @@
   "engines": {
     "node": ">=24.18.0"
   },
+  "workspaces": [
+    "frontend"
+  ],
   "scripts": {
     "dev": "node scripts/launch.mjs dev",
     "start": "node scripts/launch.mjs start",
     "demo": "node scripts/launch.mjs demo",
-    "worker": "node src/worker.ts",
-    "build": "next build --webpack",
-    "test": "node --test --test-isolation=none tests/*.test.ts",
-    "typecheck": "tsc --noEmit",
-    "probe": "node scripts/probe.ts"
-  },
-  "dependencies": {
-    "next": "16.4.3",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "reflect-metadata": "0.2.2",
-    "saxes": "6.0.0",
-    "tsyringe": "4.10.0"
-  },
-  "devDependencies": {
-    "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0",
-    "typescript": "5.9.3"
+    "worker": "node scripts/backend.mjs run",
+    "backend:build": "node scripts/backend.mjs build",
+    "backend:test": "go -C backend test -race ./...",
+    "backend:lint": "go -C backend vet ./...",
+    "backend:fmt": "gofmt -w backend",
+    "build": "npm run backend:build && npm run build:web",
+    "build:web": "npm run build --workspace frontend",
+    "test": "npm run test:web && npm run backend:test",
+    "test:web": "npm run test --workspace frontend",
+    "typecheck": "npm run typecheck --workspace frontend",
+    "lint": "npm run backend:lint && npm run typecheck",
+    "probe": "node scripts/backend.mjs probe"
   }
 }
