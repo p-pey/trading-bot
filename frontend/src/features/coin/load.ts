@@ -26,6 +26,7 @@ export async function loadCoin(id: string, now: number) {
     const profile = marketProject(db, id, asset?.pair, now);
     return {
       s: missedAt ? undefined : history[0]?.value,
+      forecast: db.priceForecast(id),
       missedAt,
       quote,
       bitcoin,

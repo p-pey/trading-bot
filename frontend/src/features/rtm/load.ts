@@ -18,6 +18,7 @@ import {
   type IndexId,
   type MarketCaps,
 } from '../../rtm-types';
+import { scenarioBand } from './scenario-band';
 
 const targetKeys = ['total', 'total2', 'total3'] as const;
 
@@ -58,6 +59,7 @@ export async function loadRtm(query: Record<string, string | string[] | undefine
     return {
       assets,
       chosen,
+      forecast: chosen?.id ? db.priceForecast(chosen.id) : undefined,
       prices,
       weekly,
       price: hasRecentQuote ? (quote.value.bid + quote.value.ask) / 2 : prices.at(-1)?.close,
@@ -99,9 +101,17 @@ export async function loadRtm(query: Record<string, string | string[] | undefine
     targetZones && caps && !badTargets && !badCoinPrice && !unknownCoin
       ? replayConfluence(caps.daily, caps.current, targetZones, side, prices, coinPrice, coinZone)
       : null;
+  const bands = rows.map(({ id, price, zone }) => scenarioBand(id, price, zone));
+  if (data?.chosen && !unknownCoin && !badCoinPrice) {
+    bands.push(
+      scenarioBand(`${data.chosen.id} scenario`, coinPrice, coinZone),
+      scenarioBand(`${data.chosen.id} historical`, coinPrice, path?.projected),
+    );
+  }
+  const scenarioBands = bands.filter((band) => band !== undefined);
   const fresh =
     caps && now - caps.current.at <= (caps.source === 'TradingView CSV' ? 2 * DAY : 45 * MIN);
   const readiness = caps ? countTrainingEpisodes(caps.daily) : 0;
 
-  return { side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices, coinPrice, demand, supply, weeklyDemand, weeklySupply, coinZone, coinZoneSource, rows, targetZones, path, fresh, readiness };
+  return { side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices, coinPrice, demand, supply, weeklyDemand, weeklySupply, coinZone, coinZoneSource, rows, targetZones, path, scenarioBands, fresh, readiness };
 }

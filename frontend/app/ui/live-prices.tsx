@@ -1,11 +1,12 @@
 'use client';
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Quote, Timed } from '../../src/domain';
 import { marketQuote, quoteSocketPath, type QuoteFrame } from '../../src/live-quotes';
 import { btc, usd, utc } from './format';
 import { Metric } from './primitives';
 import { useDirectQuotes } from './use-direct-quotes';
+import { usePriceAnimation } from './use-price-animation';
 
 const QuoteContext = createContext<{ frame?: QuoteFrame; enabled: boolean }>({ enabled: false });
 
@@ -134,40 +135,16 @@ export function FlashPrice({
   live: boolean;
   children: string;
 }) {
-  const element = useRef<HTMLSpanElement>(null);
-  const previous = useRef({ value, text: children });
-
-  useEffect(() => {
-    const before = previous.current;
-    previous.current = { value, text: children };
-    if (
-      !live ||
-      value === undefined ||
-      before.value === undefined ||
-      before.text === children ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    )
-      return;
-    const accent = value > before.value ? '--positive' : '--negative';
-    const node = element.current;
-    if (!node) return;
-    const color = getComputedStyle(node).color;
-    const animation = node.animate(
-      [
-        {
-          color: `var(${accent})`,
-          backgroundColor: `color-mix(in srgb, var(${accent}) 14%, transparent)`,
-        },
-        { color, backgroundColor: 'transparent' },
-      ],
-      { duration: 750, easing: 'ease-out' },
-    );
-    return () => animation.cancel();
-  }, [children, value, live]);
+  const element = usePriceAnimation(value, live, children);
 
   return (
     <span ref={element} className="flash-price">
-      {children}
+      <span className="sr-only">{children}</span>
+      <span className="flash-price-digits" aria-hidden="true">
+        {children.split('').map((character, position) => (
+          <span key={position}>{character}</span>
+        ))}
+      </span>
     </span>
   );
 }

@@ -1,5 +1,7 @@
 import { cookies } from 'next/headers';
 import { read } from '../src/api/read-model';
+import { AppCardEnvironment } from '../src/app-card-environment';
+import { AppConstants } from '../src/app-constants';
 import type { Asset } from '../src/domain';
 import './style.css';
 import { LivePrices } from './ui/live-prices';
@@ -8,14 +10,14 @@ import { readTheme, themeCookie } from './ui/theme';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
-  title: 'Observatory · Crypto signals',
-  description: 'Local public-market signal scanner',
+  title: AppConstants.pageTitle,
+  description: AppConstants.description,
 };
 
 export default async function Layout({ children }: { children: React.ReactNode; }) {
   const preferences = await cookies();
   const theme = readTheme(preferences.get(themeCookie)?.value);
-  const demo = process.env.SCANNER_DEMO === '1';
+  const demo = AppCardEnvironment.isDemo();
   const symbols = demo
     ? ''
     : await read('layout', (db) => {
@@ -31,9 +33,11 @@ export default async function Layout({ children }: { children: React.ReactNode; 
         <Shell
           demo={demo}
           initialTheme={theme}
-          initialSidebarExpanded={preferences.get('observatory-sidebar')?.value !== 'collapsed'}
+          initialSidebarExpanded={
+            preferences.get(AppConstants.sidebarCookie)?.value !== 'collapsed'
+          }
         >
-          <LivePrices port={process.env.QUOTE_PORT} symbols={symbols}>
+          <LivePrices port={AppCardEnvironment.quotePort} symbols={symbols}>
             {children}
           </LivePrices>
         </Shell>

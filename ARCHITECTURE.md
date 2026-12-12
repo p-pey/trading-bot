@@ -21,6 +21,7 @@ Next.js reads Go over HTTP. It never opens SQLite. Server loaders in `frontend/s
 | `frontend/app/` | Next.js routes and shared React UI |
 | `frontend/src/features/` | Feature-specific server loaders and future feature orchestration |
 | `frontend/src/api/` | Typed Go contract, HTTP client, request-local read model |
+| `frontend/src/app-card-environment.ts`, `frontend/src/app-constants.ts` | Frontend environment checks and shared app constants |
 | `frontend/src/*.ts` | Shared frontend types, presentation analytics, quote helpers, RTM scenario rules |
 | `backend/cmd/observatory/` | Go executable entry point |
 | `backend/internal/observatory/domain.go`, `analytics.go` | Deterministic market rules |
@@ -39,7 +40,7 @@ Go package-local `_test.go` files follow Go's discovery conventions. The scanner
 
 Keep domain rules independent of infrastructure. Pass observations and timestamps explicitly. The scanner receives a repository and a market adapter through its constructor. The entry point selects the public or explicit fixture adapter. React components receive props; feature loaders own read orchestration. Frontend endpoint access is centralized. No runtime service locator or container is used.
 
-The read API uses a versioned snapshot contract tailored by view. The frontend performs display transformations, while Go computes quote-based outcomes within a consistent database snapshot. See [docs/API.md](docs/API.md). Additional persisted business calculations should be added to Go, not duplicated in route components.
+The read API uses a versioned snapshot contract tailored by view. The frontend performs display transformations, while Go computes quote-based outcomes and four-hour price estimates within a consistent database snapshot. Price estimates use only the evidence frozen in the current hourly signal. See [docs/API.md](docs/API.md). Additional persisted business calculations should be added to Go, not duplicated in route components.
 
 ## Data lifecycle
 

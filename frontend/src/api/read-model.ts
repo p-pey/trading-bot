@@ -2,7 +2,7 @@ import type { ExpansionRun } from '../btc-expansion';
 import type { MarketProject } from '../coin-details';
 import { HOUR, decisionWasMissed, matchingStories, type Story, type Timed } from '../domain';
 import { fetchSnapshot } from './backend';
-import type { Snapshot, SnapshotView } from './contracts';
+import { readPriceForecast, type Snapshot, type SnapshotView } from './contracts';
 
 /** A request-scoped view of an atomic Go snapshot; it has no persistence or write methods. */
 export class ReadModel {
@@ -24,6 +24,9 @@ export class ReadModel {
   }
   outcome(id: string, cutoff: number): number | null {
     return this.snapshot.outcomes[`${id}:${cutoff}`] ?? null;
+  }
+  priceForecast(id: string) {
+    return readPriceForecast(this.latest('price-forecast', id)?.value);
   }
 }
 

@@ -138,6 +138,53 @@ func TestSnapshotKeepsCutoffAndValidExpiredRun(t *testing.T) {
 	}
 }
 
+func TestSnapshotDecisionVisibilityUsesIssuanceTime(t *testing.T) {
+	s := testStore(t)
+	cutoff := int64(1700000000000)
+	issued := cutoff + Minute
+	previous := cutoff - 2*Hour
+	legacyGap := previous - Hour
+	recordedGap := cutoff - Hour
+	must(t, Put(s.DB, "universe", "all", previous, []Asset{{ID: "BTC"}}))
+	for _, decision := range []struct{ cutoff, issued int64 }{{previous, previous}, {cutoff, issued}} {
+		must(t, Put(s.DB, "run", "all", decision.cutoff, jsonRun{decision.issued, 1}))
+		must(t, Put(s.DB, "signal", "BTC", decision.cutoff, Signal{ID: "BTC", Cutoff: decision.cutoff, Issued: decision.issued}))
+		must(t, Put(s.DB, "btc-expansion", "all", decision.cutoff, ExpansionRun{Cutoff: decision.cutoff, Issued: decision.issued}))
+	}
+	must(t, Put(s.DB, "decision-gap", "all", legacyGap, map[string]int64{"firstCutoff": legacyGap, "count": 1}))
+	must(t, Put(s.DB, "decision-gap", "all", recordedGap, DecisionGap{FirstCutoff: recordedGap, Count: 1, Issued: issued}))
+
+	for _, view := range []struct {
+		name string
+		id   string
+		kind string
+		old  int64
+		new  int64
+	}{
+		{"markets", "", "run", previous, cutoff},
+		{"markets", "", "signal", previous, cutoff},
+		{"markets", "", "btc-expansion", previous, cutoff},
+		{"markets", "", "decision-gap", legacyGap, recordedGap},
+		{"coin", "BTC", "signal", previous, cutoff},
+		{"performance", "", "signal", previous, cutoff},
+		{"health", "", "decision-gap", legacyGap, recordedGap},
+	} {
+		for _, check := range []struct{ at, want int64 }{{issued - 1, view.old}, {issued, view.new}} {
+			snapshot, err := s.Snapshot(view.name, view.id, check.at, false)
+			must(t, err)
+			var latest int64
+			for _, row := range snapshot.Rows {
+				if row.Kind == view.kind && row.At > latest {
+					latest = row.At
+				}
+			}
+			if latest != check.want {
+				t.Errorf("%s %s at %d: latest cutoff %d, want %d", view.name, view.kind, check.at, latest, check.want)
+			}
+		}
+	}
+}
+
 func TestRtmSnapshotBoundsHistoryToSelectedCoin(t *testing.T) {
 	s := testStore(t)
 	now := nowMillis()

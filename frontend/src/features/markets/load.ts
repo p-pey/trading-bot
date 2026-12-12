@@ -5,6 +5,7 @@ import { decisionWasMissed, type Asset, type Bar, type Quote } from '../../domai
 import type { Issued } from '../../outcomes';
 
 import type { MarketRow } from '../../../app/ui/market-board';
+import { describeSentiment } from './sentiment';
 
 export async function loadMarkets(now: number) {
   const data = await read('markets',
@@ -12,6 +13,8 @@ export async function loadMarkets(now: number) {
       const assets = db.latest<Asset[]>('universe', 'all')?.value ?? [];
       const bitcoin = db.latest<Quote>('quote', 'BTC', now);
       const { run, missedAt } = decisionContext(db, now);
+      const mood = db.latest('mood', 'btc');
+      const sentiment = describeSentiment(mood?.value);
       return {
         rows: assets.map(({ id, pair }, index): MarketRow => {
           const latest = !missedAt && run ? db.latest<Issued>('signal', id, run)?.value : undefined;
@@ -46,7 +49,7 @@ export async function loadMarkets(now: number) {
         }),
         run,
         missedAt,
-        mood: db.latest<string>('mood', 'btc'),
+        mood: mood && sentiment ? { ...sentiment, at: mood.at } : undefined,
         heartbeat: db.latest('lease', 'worker')?.at,
       };
     },

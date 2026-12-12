@@ -3,16 +3,16 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
+import { AppConstants } from '../../src/app-constants';
 import { Icon, type IconName } from './glyph';
-import { readTheme, themeCookie, type Theme } from './theme';
+import { themeCookie, type Theme } from './theme';
+import { ThemePicker } from './theme-picker';
 
 const routes = [
   { href: '/', label: 'Markets', icon: 'markets' },
   { href: '/performance', label: 'Outcomes', icon: 'chart' },
   { href: '/health', label: 'Feed health', icon: 'activity' },
 ] satisfies { href: string; label: string; icon: IconName }[];
-
-const themeIcons: Record<Theme, IconName> = { system: 'monitor', light: 'sun', dark: 'moon' };
 
 export function Shell({
   children,
@@ -37,8 +37,7 @@ export function Shell({
     return () => window.clearInterval(timer);
   }, [router]);
 
-  function changeTheme(value: string) {
-    const next = readTheme(value);
+  function changeTheme(next: Theme) {
     setTheme(next);
     document.documentElement.dataset.theme = next;
     document.cookie = `${themeCookie}=${next}; Path=/; Max-Age=31536000; SameSite=Lax`;
@@ -47,7 +46,7 @@ export function Shell({
   function toggleSidebar() {
     const expanded = !sidebarExpanded;
     setSidebarExpanded(expanded);
-    document.cookie = `observatory-sidebar=${expanded ? 'expanded' : 'collapsed'}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    document.cookie = `${AppConstants.sidebarCookie}=${expanded ? 'expanded' : 'collapsed'}; Path=/; Max-Age=31536000; SameSite=Lax`;
   }
 
   return (
@@ -60,7 +59,7 @@ export function Shell({
           <span className="brand-mark">
             <Icon name="logo" />
           </span>
-          <span>Observatory</span>
+          <span>{AppConstants.appName}</span>
         </Link>
         <div className="topbar-actions">
           {demo && (
@@ -68,19 +67,7 @@ export function Shell({
               <Icon name="flask" /> <span>Demo</span>
             </span>
           )}
-          <div className="select-field theme-field">
-            <Icon name={themeIcons[theme]} />
-            <select
-              aria-label="Color theme"
-              value={theme}
-              onChange={(event) => changeTheme(event.target.value)}
-            >
-              <option value="system">System</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </select>
-            <Icon name="chevron" className="select-chevron" />
-          </div>
+          <ThemePicker theme={theme} onChange={changeTheme} />
           <button
             type="button"
             className="icon-button refresh-button"

@@ -282,6 +282,7 @@ func (s *Scanner) Candles(ctx context.Context, hour int64, pace time.Duration) e
 type DecisionGap struct {
 	FirstCutoff int64 `json:"firstCutoff"`
 	Count       int64 `json:"count"`
+	Issued      int64 `json:"issued"`
 }
 
 func (s *Scanner) Decide(cutoff, hour, issued int64) error {
@@ -323,7 +324,7 @@ func (s *Scanner) Decide(cutoff, hour, issued int64) error {
 				last = cutoff
 			}
 			if first <= last {
-				if e = Put(q, "decision-gap", "all", last, DecisionGap{first, (last-first)/Hour + 1}); e != nil {
+				if e = Put(q, "decision-gap", "all", last, DecisionGap{FirstCutoff: first, Count: (last-first)/Hour + 1, Issued: issued}); e != nil {
 					return e
 				}
 			}

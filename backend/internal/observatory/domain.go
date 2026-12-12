@@ -7,12 +7,15 @@ import (
 )
 
 const (
-	Minute         int64 = 60000
-	Hour                 = 60 * Minute
-	Day                  = 24 * Hour
-	Week                 = 7 * Day
-	DecisionDelay        = 5 * Minute
-	DecisionWindow       = 3 * Minute
+	Minute          int64 = 60000
+	Hour                  = 60 * Minute
+	Day                   = 24 * Hour
+	Week                  = 7 * Day
+	DecisionDelay         = 5 * Minute
+	DecisionWindow        = 3 * Minute
+	technicalWeight       = 45
+	eventWeight           = 20
+	sentimentWeight       = 10
 )
 
 type Asset struct {
@@ -179,7 +182,7 @@ func Score(e Evidence) Signal {
 	}
 	if ready {
 		last := b[len(b)-1]
-		s.Components["technical"] = ptr(45 * (sign(ema(b, 20)-ema(b, 50)) + sign(last.C-b[len(b)-7].C)) / 2)
+		s.Components["technical"] = ptr(technicalWeight * (sign(ema(b, 20)-ema(b, 50)) + sign(last.C-b[len(b)-7].C)) / 2)
 		vol, flow := 0.0, 0.0
 		for _, v := range b[len(b)-20:] {
 			vol += v.V
@@ -227,14 +230,14 @@ func Score(e Evidence) Signal {
 		s.Headlines = append(s.Headlines, Headline{v, p, t})
 	}
 	if e.NewsReady {
-		s.Components["events"] = ptr(20 * clip(event))
+		s.Components["events"] = ptr(eventWeight * clip(event))
 		v := 0.0
 		if weights > 0 {
-			v = 10 * tone / weights
+			v = sentimentWeight * tone / weights
 		}
 		s.Components["sentiment"] = ptr(v)
 	}
-	for k, max := range map[string]int{"technical": 45, "moneyFlow": 15, "positioning": 10, "events": 20, "sentiment": 10} {
+	for k, max := range map[string]int{"technical": technicalWeight, "moneyFlow": 15, "positioning": 10, "events": eventWeight, "sentiment": sentimentWeight} {
 		if v := s.Components[k]; v != nil {
 			s.Coverage += max
 			s.Points += *v

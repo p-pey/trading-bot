@@ -1,7 +1,6 @@
 package observatory
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -18,6 +17,9 @@ type Snapshot struct {
 	Rows     []Observation       `json:"rows"`
 	Outcomes map[string]*float64 `json:"outcomes"`
 }
+
+// Decision records are keyed by scheduled cutoff. Older gap records only have that timestamp.
+const visibleDecision = " AND COALESCE(json_extract(value,'$.issued'),at)<=?"
 
 func readObservations(q Queryer, query string, args ...any) ([]Observation, error) {
 	rows, e := q.Query(query, args...)
@@ -54,19 +56,32 @@ func (s *Store) Snapshot(view, id string, now int64, demo bool) (Snapshot, error
 	case "layout":
 	case "markets":
 		kinds = append(kinds, "quote", "bars", "project", "signal", "btc-expansion", "btc-rallies", "mood", "decision-gap")
-		history = []string{"run"}
 	case "health":
 		kinds = append(kinds, "health")
 		history = []string{"decision-gap"}
 	case "coin":
 		kinds = append(kinds, "quote", "bars", "project", "position", "price-ranges", "btc-rallies", "btc-expansion", "decision-gap")
-		history = []string{"run", "signal", "story"}
+		history = []string{"signal", "story"}
 	case "performance":
 		history = []string{"signal"}
 	case "rtm":
-		kinds = append(kinds, "quote", "rtm-daily", "rtm-weekly", "rtm-caps")
+		kinds = append(kinds, "quote", "rtm-daily", "rtm-weekly", "rtm-caps", "decision-gap")
 	default:
 		return out, fmt.Errorf("unknown view %q", view)
+	}
+	var latestRun int64
+	includeForecast := view == "coin" || view == "rtm"
+	if view == "markets" || includeForecast {
+		runs, err := readObservations(tx, "SELECT kind,id,at,value FROM observation WHERE kind='run' AND id='all' AND at<=?"+visibleDecision+" AND json_extract(value,'$.issued')-at<? ORDER BY at DESC LIMIT 1", now, now, DecisionWindow)
+		if err != nil {
+			return out, err
+		}
+		if len(runs) > 0 {
+			latestRun = runs[0].At
+			if view != "rtm" {
+				out.Rows = append(out.Rows, runs[0])
+			}
+		}
 	}
 	assets, e := latestValue[[]Asset](tx, "universe", "all", now)
 	if e != nil {
@@ -137,22 +152,41 @@ func (s *Store) Snapshot(view, id string, now int64, demo bool) (Snapshot, error
 		}
 		for _, key := range ids {
 			cutoff := now
-			if kind == "signal" && view == "markets" {
-				var latestRun int64
-				err := tx.QueryRow("SELECT at FROM observation WHERE kind='run' AND id='all' AND at<=? AND json_extract(value,'$.issued')-at<? ORDER BY at DESC LIMIT 1", now, DecisionWindow).Scan(&latestRun)
-				if err == sql.ErrNoRows {
+			if kind == "signal" {
+				if latestRun == 0 {
 					continue
-				}
-				if err != nil {
-					return out, err
 				}
 				cutoff = latestRun
 			}
-			rows, err := readObservations(tx, "SELECT kind,id,at,value FROM observation WHERE kind=? AND id=? AND at<=? ORDER BY at DESC LIMIT 1", kind, key, cutoff)
+			query := "SELECT kind,id,at,value FROM observation WHERE kind=? AND id=? AND at<=?"
+			args := []any{kind, key, cutoff}
+			switch kind {
+			case "signal", "btc-expansion", "decision-gap":
+				query += visibleDecision
+				args = append(args, now)
+			}
+			rows, err := readObservations(tx, query+" ORDER BY at DESC LIMIT 1", args...)
 			if err != nil {
 				return out, err
 			}
 			out.Rows = append(out.Rows, rows...)
+		}
+	}
+	if includeForecast && latestRun != 0 && len(assetIDs) == 1 {
+		var latestGap int64
+		for _, row := range out.Rows {
+			if row.Kind == "decision-gap" {
+				latestGap = row.At
+			}
+		}
+		if latestGap <= latestRun {
+			forecast, err := readForecast(tx, assetIDs[0], latestRun, now)
+			if err != nil {
+				return out, err
+			}
+			if forecast != nil {
+				out.Rows = append(out.Rows, *forecast)
+			}
 		}
 	}
 	for _, kind := range history {
@@ -162,12 +196,12 @@ func (s *Store) Snapshot(view, id string, now int64, demo bool) (Snapshot, error
 			query += " AND id=?"
 			args = append(args, id)
 		}
-		query += " ORDER BY at"
-		if kind == "run" {
-			query = "SELECT kind,id,at,value FROM observation WHERE kind='run' AND id='all' AND at<=? AND json_extract(value,'$.issued')-at<? ORDER BY at DESC LIMIT 1"
-			args = []any{now, DecisionWindow}
+		switch kind {
+		case "signal", "decision-gap":
+			query += visibleDecision
+			args = append(args, now)
 		}
-		rows, e := readObservations(tx, query, args...)
+		rows, e := readObservations(tx, query+" ORDER BY at", args...)
 		if e != nil {
 			return out, e
 		}
@@ -190,6 +224,22 @@ func (s *Store) Snapshot(view, id string, now int64, demo bool) (Snapshot, error
 		}
 	}
 	return out, tx.Commit()
+}
+
+func readForecast(q Queryer, id string, cutoff, now int64) (*Observation, error) {
+	signal, err := Latest[Signal](q, "signal", id, cutoff)
+	if err != nil || signal == nil || signal.At != cutoff || signal.Value.Cutoff != cutoff {
+		return nil, err
+	}
+	forecast := projectPrice(signal.Value, now)
+	if forecast == nil {
+		return nil, nil
+	}
+	value, err := json.Marshal(forecast)
+	if err != nil {
+		return nil, err
+	}
+	return &Observation{Kind: "price-forecast", ID: id, At: forecast.IssuedAt, Value: value}, nil
 }
 func NewHandler(store *Store, demo bool, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()

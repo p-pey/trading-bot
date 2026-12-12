@@ -18,6 +18,7 @@ import { num, signed, usd, utc } from '../../ui/format';
 import { Icon } from '../../ui/glyph';
 import { LiveMidprice } from '../../ui/live-prices';
 import { PriceChart } from '../../ui/price-chart';
+import { PriceForecastPanel } from '../../ui/price-forecast-panel';
 import { CoinMark, EmptyState, Metric, PriceChange, Status, coinName } from '../../ui/primitives';
 
 const componentLabels: Record<string, string> = {
@@ -106,7 +107,11 @@ export default async function Coin({ params }: { params: Promise<{ id: string; }
         )}
         <div className="details-grid">
           <CoinPriceRanges ranges={data.ranges} />
-          <CoinOutlook signal={s} state={state} />
+          {data.forecast ? (
+            <PriceForecastPanel symbol={id} forecast={data.forecast} />
+          ) : (
+            <CoinOutlook signal={s} state={state} />
+          )}
         </div>
         <section className="surface data-panel">
           <div className="panel-heading">

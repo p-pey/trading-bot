@@ -98,8 +98,8 @@ func TestMissedCutoffRecordsGapWithoutSignals(t *testing.T) {
 	must(t, scanner.Decide(cutoff, cutoff/Hour*Hour, cutoff+DecisionWindow))
 	gap, e := Latest[DecisionGap](s.DB, "decision-gap", "all", cutoff)
 	must(t, e)
-	if gap == nil || gap.Value.Count != 1 {
-		t.Fatal("missing gap")
+	if gap == nil || gap.Value.Count != 1 || gap.Value.Issued != cutoff+DecisionWindow {
+		t.Fatalf("unexpected gap: %+v", gap)
 	}
 	run, e := Latest[jsonRun](s.DB, "run", "all", cutoff)
 	must(t, e)

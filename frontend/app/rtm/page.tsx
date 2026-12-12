@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { loadRtm } from '../../src/features/rtm/load';
+import { midpointMove } from '../../src/features/rtm/scenario-band';
 import {
   basePosition,
   currentConfluence,
@@ -12,7 +13,9 @@ import {
 } from '../../src/rtm-types';
 import { usesWasmZones } from '../../src/rtm-wasm';
 import { num, signed, usd, utc } from '../ui/format';
+import { PriceForecastPanel } from '../ui/price-forecast-panel';
 import { EmptyState, Metric, PageIntro } from '../ui/primitives';
+import { ScenarioRangeChart } from './scenario-range-chart';
 
 const cap = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -32,7 +35,7 @@ function zoneLabel(zone: Zone | undefined, format: (value: number) => string) {
   return format(zone.low) + ' to ' + format(zone.high);
 }
 function moveToZone(zone: Zone, price: number) {
-  return signed(100 * ((zone.low + zone.high) / (2 * price) - 1)) + '%';
+  return signed(midpointMove(price, zone)) + '%';
 }
 
 export default async function RtmPage({
@@ -41,7 +44,7 @@ export default async function RtmPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const query = await searchParams;
-  const { side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices, coinPrice, demand, supply, weeklyDemand, weeklySupply, coinZone, coinZoneSource, rows, targetZones, path, fresh, readiness } = await loadRtm(query);
+  const { side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices, coinPrice, demand, supply, weeklyDemand, weeklySupply, coinZone, coinZoneSource, rows, targetZones, path, scenarioBands, fresh, readiness } = await loadRtm(query);
   return (
     <>
       <PageIntro label="Market structure" title="RTM market bases">
@@ -170,6 +173,7 @@ export default async function RtmPage({
                 ))}
             </div>
           </div>
+          {scenarioBands.length > 0 && <ScenarioRangeChart bands={scenarioBands} />}
           {caps ? (
             <div className="table-scroll">
               <table>
@@ -215,6 +219,10 @@ export default async function RtmPage({
             </div>
           )}
         </section>
+
+        {data?.chosen && !unknownCoin && (
+          <PriceForecastPanel symbol={data.chosen.id} forecast={data.forecast} />
+        )}
 
         <div className="details-grid">
           <section className="surface data-panel">

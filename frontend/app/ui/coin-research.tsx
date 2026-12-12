@@ -70,7 +70,7 @@ export function CoinOutlook({ signal, state }: { signal?: Issued; state: string 
     <section className="surface data-panel">
       <div className="panel-heading">
         <div>
-          <h2>Four-hour outlook</h2>
+          <h2>Four-hour volatility</h2>
           {active && <p>Horizon ends {utc(signal.issued + 4 * HOUR)}</p>}
         </div>
         <Status state={state} />
@@ -100,6 +100,7 @@ export function CoinOutlook({ signal, state }: { signal?: Issued; state: string 
       ) : (
         <EmptyState icon="radar" title="Waiting for a usable hourly signal" />
       )}
+      <p className="panel-footer">The price forecast appears when a current signal has technical and news coverage.</p>
     </section>
   );
 }

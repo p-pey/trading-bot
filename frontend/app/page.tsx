@@ -4,6 +4,7 @@ import { DecisionClock } from './ui/decision-clock';
 import { utc, utcClock, utcDate } from './ui/format';
 import { MarketBoard } from './ui/market-board';
 import { Metric } from './ui/primitives';
+import { Radar } from './ui/radar';
 
 export default async function Markets({
   searchParams,
@@ -14,24 +15,26 @@ export default async function Markets({
   const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
   const now = Date.now();
   const { data, bullish, bearish, collecting } = await loadMarkets(now);
+  const { mood } = data;
   return (
     <>
-      <header className="page-intro market-intro">
-        <div>
-          <h1>Market overview</h1>
-          <p className="market-worker-status">
+      <header className="surface market-hero">
+        <Radar collecting={collecting} />
+        <div className="hero-content">
+          <span className="hero-tag">
             <span className="pulse-dot" data-live={collecting} />
             {collecting ? 'Scanner online' : 'Scanner offline or starting'}
-          </p>
-        </div>
-        <div className="market-intro-actions">
-          <a className="secondary-button" href="/rtm">
-            RTM market bases
-          </a>
-          <a className="secondary-button" href="#btc-rallies">
-            BTC rally screen
-          </a>
-          <DecisionClock initialNow={now} />
+          </span>
+          <h1>Market overview</h1>
+          <div className="hero-actions">
+            <a className="primary-button" href="/rtm">
+              RTM market bases
+            </a>
+            <a className="secondary-button" href="#btc-rallies">
+              BTC rally screen
+            </a>
+            <DecisionClock initialNow={now} />
+          </div>
         </div>
       </header>
 
@@ -74,15 +77,32 @@ export default async function Markets({
         <Metric
           icon="radar"
           label="Bitcoin sentiment"
-          value={data.mood?.value ?? '—'}
+          value={mood ? (
+            <span className="sentiment-value">
+              <span>
+                {mood.value}
+                {mood.scale && <span className="metric-unit"> {mood.scale}</span>}
+              </span>
+              {mood.emoji && (
+                <span className="sentiment-emoji" aria-hidden="true">{mood.emoji}</span>
+              )}
+            </span>
+          ) : '—'}
           note={
-            data.mood ? (
-              <a
-                href="https://alternative.me/crypto/fear-and-greed-index/"
-                title={utc(data.mood.at)}
-              >
-                Alternative.me
-              </a>
+            mood ? (
+              <>
+                {mood.label && (
+                  <>
+                    <strong>{mood.label}</strong> · {' '}
+                  </>
+                )}
+                <a
+                  href="https://alternative.me/crypto/fear-and-greed-index/"
+                  title={utc(mood.at)}
+                >
+                  Alternative.me
+                </a>
+              </>
             ) : (
               'Awaiting sentiment feed'
             )
