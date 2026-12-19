@@ -10,6 +10,7 @@ import { ThemePicker } from './theme-picker';
 
 const routes = [
   { href: '/', label: 'Markets', icon: 'markets' },
+  { href: '/rtm', label: 'RTM analysis', icon: 'layers' },
   { href: '/performance', label: 'Outcomes', icon: 'chart' },
   { href: '/health', label: 'Feed health', icon: 'activity' },
 ] satisfies { href: string; label: string; icon: IconName }[];

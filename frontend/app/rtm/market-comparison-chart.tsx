@@ -11,9 +11,9 @@ import { comparisonSeries, comparisonWindows } from '../../src/features/rtm/comp
 import { num, signed, utcDate } from '../ui/format';
 
 const labels: Record<Exclude<ComparisonSeriesId, 'coin'>, string> = {
-  TOTAL: 'TOTAL · whole market',
-  TOTAL2: 'TOTAL2 · excluding BTC',
-  TOTAL3: 'TOTAL3 · excluding BTC and ETH',
+  TOTAL: 'Whole crypto market',
+  TOTAL2: 'Crypto excluding Bitcoin',
+  TOTAL3: 'Crypto excluding Bitcoin and Ethereum',
 };
 const windows: Record<ComparisonWindow, string> = { 30: '30D', 90: '90D', 180: '180D' };
 const returnNames: Record<RtmComparisonChange['days'], string> = {
@@ -24,10 +24,10 @@ const returnNames: Record<RtmComparisonChange['days'], string> = {
 };
 
 function linePath(values: number[], width: number, height: number, min: number, max: number) {
-  const left = 54;
-  const right = 16;
-  const top = 18;
-  const bottom = 34;
+  const left = 70;
+  const right = 18;
+  const top = 20;
+  const bottom = 42;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
   const span = Math.max(0.001, max - min);
@@ -36,6 +36,26 @@ function linePath(values: number[], width: number, height: number, min: number, 
     const y = top + ((max - value) / span) * plotHeight;
     return `${index ? 'L' : 'M'}${x.toFixed(2)},${y.toFixed(2)}`;
   }).join(' ');
+}
+
+function returnLabel(value: number | null) {
+  return value === null ? '—' : `${signed(value)}%`;
+}
+
+function coinLead(changes: RtmComparisonChange[], days: 30 | 90) {
+  const row = changes.find((change) => change.days === days);
+  const coin = row?.series.coin;
+  const total = row?.series.TOTAL;
+  return coin === null || coin === undefined || total === null || total === undefined
+    ? null
+    : coin - total;
+}
+
+function leadDescription(edge: number | null, coin: string) {
+  if (edge === null) return 'Not enough matching daily closes for this period.';
+  if (edge > 0) return `${coin} outperformed the whole market by ${num(edge, 1)} percentage points.`;
+  if (edge < 0) return `${coin} underperformed the whole market by ${num(Math.abs(edge), 1)} percentage points.`;
+  return `${coin} moved in line with the whole market.`;
 }
 
 export function MarketComparisonChart({
@@ -66,25 +86,34 @@ export function MarketComparisonChart({
   const low = min - padded;
   const high = max + padded;
   const width = 900;
-  const height = 320;
-  const left = 54;
-  const right = 16;
-  const top = 18;
-  const bottom = 34;
+  const height = 360;
+  const left = 70;
+  const right = 18;
+  const top = 20;
+  const bottom = 42;
   const plotHeight = height - top - bottom;
   const range = Math.max(0.001, high - low);
   const grid = [0, 1, 2, 3].map((index) => low + range * (index / 3));
+  const zeroY = top + (high / range) * plotHeight;
   const lineLabels: Record<ComparisonSeriesId, string> = {
     ...labels,
-    coin: `${coin} · USD price`,
+    coin: `${coin} price`,
   };
+  const leads = [
+    { days: 30 as const, label: '1 month' },
+    { days: 90 as const, label: '3 months' },
+  ].map(({ days, label }) => ({
+    days,
+    label,
+    edge: coinLead(changes, days),
+  }));
 
-  if (!latest || points.length < 2) {
+  if (!latest || visible.length < 2) {
     return (
       <figure className="rtm-comparison-chart" aria-label="Coin and total market comparison">
         <div className="rtm-comparison-empty">
           <strong>Waiting for shared daily history</strong>
-          <span>At least two matching closed dates for the coin and all three indices are needed.</span>
+          <span>At least two matching closed dates for the coin and all three indexes are needed within this range.</span>
         </div>
       </figure>
     );
@@ -94,8 +123,8 @@ export function MarketComparisonChart({
     <figure className="rtm-comparison-chart" aria-label="Coin and total market comparison">
       <div className="rtm-comparison-toolbar">
         <div>
-          <strong>{coin} vs TOTAL markets</strong>
-          <span>{visible.length} shared daily closes · as of {utcDate(latest.at)}</span>
+          <strong>{coin} versus the market</strong>
+          <span>{visible.length} shared daily closes · latest {utcDate(latest.at)}</span>
         </div>
         <div className="rtm-comparison-range" role="group" aria-label="Chart history range">
           {comparisonWindows.map((days) => (
@@ -111,23 +140,33 @@ export function MarketComparisonChart({
           ))}
         </div>
       </div>
+      <div className="rtm-comparison-leads" aria-label="Coin return compared with whole market">
+        {leads.map(({ days, label, edge }) => (
+          <article key={days} data-direction={edge === null ? 'none' : Math.sign(edge)}>
+            <span>Coin vs whole market · {label}</span>
+            <strong>{edge === null ? '—' : `${signed(edge)} pp`}</strong>
+            <small>{leadDescription(edge, coin)}</small>
+          </article>
+        ))}
+      </div>
       <div className="rtm-comparison-plot">
         <svg
           viewBox={`0 0 ${width} ${height}`}
           role="img"
-          aria-label={`${coin} and TOTAL, TOTAL2, TOTAL3 indexed returns over the last ${windowDays} days`}
+          aria-label={`${coin} and three market indexes' percentage returns over the last ${windowDays} days, measured from the same starting date`}
         >
           {grid.map((value, index) => {
             const y = top + ((high - value) / range) * plotHeight;
             return (
               <g key={index}>
                 <line x1={left} x2={width - right} y1={y} y2={y} className="rtm-comparison-grid" />
-                <text x={left - 8} y={y + 4} textAnchor="end" className="rtm-comparison-axis">
+                <text x={left - 10} y={y + 5} textAnchor="end" className="rtm-comparison-axis">
                   {signed(value)}%
                 </text>
               </g>
             );
           })}
+          <line x1={left} x2={width - right} y1={zeroY} y2={zeroY} className="rtm-comparison-zero" />
           {comparisonSeries.map((id) => (
             <path
               key={id}
@@ -136,10 +175,10 @@ export function MarketComparisonChart({
               data-series={id}
             />
           ))}
-          <text x={left} y={height - 8} className="rtm-comparison-axis">
+          <text x={left} y={height - 10} className="rtm-comparison-axis">
             {utcDate(first?.at ?? latest.at)}
           </text>
-          <text x={width - right} y={height - 8} textAnchor="end" className="rtm-comparison-axis">
+          <text x={width - right} y={height - 10} textAnchor="end" className="rtm-comparison-axis">
             {utcDate(latest.at)}
           </text>
         </svg>
@@ -148,38 +187,65 @@ export function MarketComparisonChart({
         {comparisonSeries.map((id) => (
           <li key={id} data-series={id}>
             <span aria-hidden="true" />
-            {lineLabels[id]}
+            <span>{lineLabels[id]}</span>
           </li>
         ))}
       </ul>
-      <div className="table-scroll rtm-comparison-table">
+      <div className="table-scroll rtm-comparison-table" role="region" aria-label="Scrollable return comparison table" tabIndex={0}>
         <table>
           <thead>
             <tr>
-              <th scope="col">Window</th>
-              <th scope="col">TOTAL</th>
-              <th scope="col">TOTAL2</th>
-              <th scope="col">TOTAL3</th>
-              <th scope="col">{coin}</th>
+              <th scope="col" rowSpan={2}>Period</th>
+              <th scope="colgroup" colSpan={3}>Market-cap index return</th>
+              <th scope="col" rowSpan={2}>{coin} price return</th>
+              <th scope="col" rowSpan={2}>Coin edge vs whole market</th>
+            </tr>
+            <tr>
+              <th scope="col">Whole market <small>TOTAL</small></th>
+              <th scope="col">Excluding Bitcoin <small>TOTAL2</small></th>
+              <th scope="col">Excluding BTC and ETH <small>TOTAL3</small></th>
             </tr>
           </thead>
           <tbody>
-            {changes.map(({ days, series }) => (
-              <tr key={days}>
-                <th scope="row">{returnNames[days]}</th>
-                {comparisonSeries.map((id) => (
-                  <td key={id} className="tabular">
-                    {series[id] === null ? '—' : `${signed(series[id])}%`}
+            {changes.map(({ days, series }) => {
+              const edge = series.coin === null || series.TOTAL === null
+                ? null
+                : series.coin - series.TOTAL;
+              return (
+                <tr key={days}>
+                  <th scope="row">{returnNames[days]}</th>
+                  {comparisonSeries.slice(0, 3).map((id) => {
+                    const value = series[id];
+                    return (
+                      <td
+                        key={id}
+                        className="tabular rtm-return-cell"
+                        data-direction={value === null ? 'none' : Math.sign(value)}
+                      >
+                        {returnLabel(value)}
+                      </td>
+                    );
+                  })}
+                  <td
+                    className="tabular rtm-return-cell"
+                    data-direction={series.coin === null ? 'none' : Math.sign(series.coin)}
+                  >
+                    {returnLabel(series.coin)}
                   </td>
-                ))}
-              </tr>
-            ))}
+                  <td
+                    className="tabular rtm-edge-cell"
+                    data-direction={edge === null ? 'none' : Math.sign(edge)}
+                  >
+                    {edge === null ? '—' : `${signed(edge)} pp`}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
       <figcaption>
-        Lines start at 100 (shown as 0% change) on the first shared close. The market-cap indices and coin price
-        use different units; this chart compares percentage moves, not values or market-cap equivalence.
+        Each line starts at 0% on the first shared UTC close. Percent returns compare like-for-like movement; they do not equate coin price with market capitalization. “pp” means percentage points: coin return minus whole-market return.
       </figcaption>
     </figure>
   );

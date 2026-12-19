@@ -30,6 +30,11 @@ import { retestInput } from './retest-data';
 import { predictRetest } from './retest-model';
 
 const targetKeys = ['total', 'total2', 'total3'] as const;
+const indexNames: Record<IndexId, string> = {
+  TOTAL: 'Whole market',
+  TOTAL2: 'Market ex-Bitcoin',
+  TOTAL3: 'Market ex-Bitcoin and Ethereum',
+};
 
 export async function loadRtm(query: Record<string, string | string[] | undefined>) {
   const param = (key: string) => {
@@ -186,11 +191,11 @@ export async function loadRtm(query: Record<string, string | string[] | undefine
     targetZones && caps && !badTargets && !badCoinPrice && !unknownCoin
       ? replayConfluence(caps.daily, caps.current, targetZones, side, prices, coinPrice, coinZone)
       : null;
-  const bands = rows.map(({ id, price, zone }) => scenarioBand(id, price, zone));
+  const bands = rows.map(({ id, price, zone }) => scenarioBand(`${indexNames[id]} (${id})`, price, zone));
   if (data?.chosen && !unknownCoin && !badCoinPrice) {
     bands.push(
-      scenarioBand(`${data.chosen.id} scenario`, coinPrice, coinZone),
-      scenarioBand(`${data.chosen.id} historical`, coinPrice, path?.projected),
+      scenarioBand(`${data.chosen.id} selected base`, coinPrice, coinZone),
+      scenarioBand(`${data.chosen.id} historical range`, coinPrice, path?.projected),
     );
   }
   const scenarioBands = bands.filter((band) => band !== undefined);
