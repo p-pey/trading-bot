@@ -14,6 +14,8 @@ Default loopback listeners:
 
 Next.js reads Go over HTTP. It never opens SQLite. Server loaders in `frontend/src/features/<feature>/load.ts` prepare display models through `frontend/src/api`; route components render those models. RTM scenario selection, zone detection, and historical scenario replay remain pure, request-specific Next.js calculations, including the existing WebAssembly kernel. Persistent scoring and collection run in Go. The browser's direct Kraken fallback is retained.
 
+The daily coin RTM model trains offline from exported Kraken candles and optional trade profiles. Next.js runs inference with a validated artifact configured through `RTM_RETEST_MODEL`. The app needs neither the training runtime nor access to the exported dataset.
+
 ## Repository map
 
 | Path | Ownership |

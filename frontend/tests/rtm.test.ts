@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { firstRetest, type CoinBase } from '../src/features/rtm/coin-bases.ts';
+import { retestHorizon, summarizeRetestSplits } from '../src/features/rtm/retest-data.ts';
 import { prepareRtmExamples } from '../src/features/rtm/training-data.ts';
 import { FixtureMarket } from './reference/fixture.ts';
 import {
@@ -87,6 +89,39 @@ test('an RTM base is confirmed only after departure and disappears after invalid
     detectBases([...bars, { at: 15 * DAY, close: 99 }], 15 * DAY).some(({ low }) => low === 100),
     false,
   );
+});
+
+test('a same-day touch and reaction needs evidence of the event order', () => {
+  const base: CoinBase = {
+    low: 98, high: 100, side: 'demand', pattern: 'DBR', formed: DAY, confirmed: 2 * DAY,
+    touches: 0, range: 2, strength: 2, brokeSwing: true,
+  };
+  const future = Array.from({ length: retestHorizon }, (_, i) => ({
+    at: (i + 3) * DAY, open: 103, low: 101, high: 104, close: 103,
+  }));
+  const touch = { ...future[0], low: 99, close: 101 };
+  assert.equal(firstRetest(base, [touch, ...future.slice(1)]), 'ambiguous');
+  assert.equal(firstRetest(base, [{ ...touch, close: 102 }, ...future.slice(1)]), 'reaction');
+  assert.equal(firstRetest(base, [{ ...touch, low: 97, close: 102 }, ...future.slice(1)]), 'ambiguous');
+});
+
+test('retest coverage counts dates and preserves ambiguous touches', () => {
+  const dates = Array.from({ length: 20 }, (_, i) => (i + 1) * retestHorizon * DAY);
+  const examples = dates.flatMap((cutoff) => {
+    const example = { cutoff, labelEnd: cutoff + retestHorizon * DAY, candles: [], zone: [], selected: true };
+    return [
+      { ...example, touch: 0, reaction: null },
+      { ...example, touch: 1, reaction: null },
+      { ...example, touch: 1, reaction: 1 },
+      { ...example, touch: 1, reaction: 1, selected: false },
+    ];
+  });
+  const splits = summarizeRetestSplits(examples.toReversed());
+  assert.deepEqual(splits.map(({ dates }) => dates), [11, 3, 3, 3]);
+  assert.deepEqual(splits[1], {
+    name: 'validation', firstCutoff: dates[11], lastCutoff: dates[13], dates: 3,
+    withTouch: 3, withoutTouch: 3, withReaction: 3, withoutReaction: 0, withAmbiguousReaction: 3,
+  });
 });
 
 const initial = { TOTAL: 1500, TOTAL2: 800, TOTAL3: 500 };

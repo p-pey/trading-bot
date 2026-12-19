@@ -305,7 +305,10 @@ func Run(ctx context.Context, c Config, logger *slog.Logger) error {
 		}()
 	}
 	wg.Add(1)
-	go func() { defer wg.Done(); failures <- runWorker(ctx, store, scanner, relay, owner, c.Demo, c.TradeDir, logger) }()
+	go func() {
+		defer wg.Done()
+		failures <- runWorker(ctx, store, scanner, relay, owner, c.Demo, c.TradeDir, logger)
+	}()
 	if !c.Demo {
 		wg.Add(1)
 		go func() {

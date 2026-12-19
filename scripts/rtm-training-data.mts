@@ -4,7 +4,10 @@ import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import { readRtmCandles, readRtmProfiles } from '../frontend/src/api/contracts.ts';
-import { candleFeatures, minimumRetestWindows, prepareRetests, retestFeatureVersion, retestHistory, retestHorizon, zoneFeatures } from '../frontend/src/features/rtm/retest-data.ts';
+import {
+  candleFeatures, minimumRetestOutcomeDates, minimumRetestWindows, prepareRetests,
+  retestFeatureVersion, retestHistory, retestHorizon, summarizeRetestSplits, zoneFeatures,
+} from '../frontend/src/features/rtm/retest-data.ts';
 import { historyDays, prepareRtmExamples, splitRtmExamples } from '../frontend/src/features/rtm/training-data.ts';
 import type { Asset } from '../frontend/src/domain.ts';
 import { countTrainingEpisodes, rtmRules } from '../frontend/src/rtm.ts';
@@ -112,15 +115,27 @@ function main() {
     }
     prices = readRtmCandles(prices, now);
     const { examples, comparison } = prepareRetests(prices, profiles, withProfile);
-    const windows = new Set(examples.map(({ cutoff }) => cutoff)).size;
+    const splits = summarizeRetestSplits(examples);
+    const windows = splits.reduce((total, split) => total + split.dates, 0);
     const blockers = [];
     if (!pair || !/^[A-Z0-9]{1,32}$/.test(pair)) blockers.push('A Kraken API pair is required. Supply --pair for a matching Kraken daily archive.');
-    if (windows < minimumRetestWindows) blockers.push(`Need at least ${minimumRetestWindows} independent retest dates.`);
+    if (windows < minimumRetestWindows) {
+      blockers.push(`Need at least ${minimumRetestWindows} independent retest dates.`);
+    } else {
+      for (const { name, withTouch, withoutTouch, withReaction, withoutReaction } of splits) {
+        if (Math.min(withTouch, withoutTouch) < minimumRetestOutcomeDates) {
+          blockers.push(`${name} needs each touch outcome on at least ${minimumRetestOutcomeDates} distinct dates.`);
+        }
+        if (Math.min(withReaction, withoutReaction) < minimumRetestOutcomeDates) {
+          blockers.push(`${name} needs each reaction outcome on at least ${minimumRetestOutcomeDates} distinct dates.`);
+        }
+      }
+    }
     if (withProfile && !profiles.size) blockers.push('Import matching Kraken trades with RTM_TRADE_DIR to produce verified profiles.');
     const report = {
       featureVersion: retestFeatureVersion, candleDays: retestHistory, candleFeatures, zoneFeatures, retestHorizon,
       coin, pair, source: coinCsv || krakenCsv ? 'Kraken pair daily CSV (operator supplied)' : 'Kraken cache', withProfile,
-      coinClosedDays: prices.length, profileDays: profiles.size, windows, examples: examples.length, comparison, blockers,
+      coinClosedDays: prices.length, profileDays: profiles.size, windows, examples: examples.length, comparison, splits, blockers,
     };
     if (values.output && !blockers.length) {
       writeFileSync(values.output, JSON.stringify({ report, examples }) + '\n', { flag: 'wx' });

@@ -14,11 +14,11 @@ import (
 )
 
 type DailyPrice struct {
-	At    int64    `json:"at"`
-	Close float64  `json:"close"`
-	Low   *float64 `json:"low,omitempty"`
-	High  *float64 `json:"high,omitempty"`
-	Open  *float64 `json:"open,omitempty"`
+	At     int64    `json:"at"`
+	Close  float64  `json:"close"`
+	Low    *float64 `json:"low,omitempty"`
+	High   *float64 `json:"high,omitempty"`
+	Open   *float64 `json:"open,omitempty"`
 	Volume *float64 `json:"volume,omitempty"`
 }
 type CapPoint struct {

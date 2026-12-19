@@ -53,7 +53,23 @@ Normalize each current target to its percentage distance from the reference inde
 
 Measure the coin’s move during the interval from the first to the last index arrival. Where a coin target was specified, count how many aligned coin paths traded through the equivalent relative zone. Show the matched path count beside the result. With at least five coin analogues, report the median extreme and the range from the 20th to 80th percentile, translated to the current coin price. This range describes the historical analogues.
 
-## Deep-learning design
+## Daily coin first-retest model
+
+The offline PyTorch trainer fits a causal temporal convolutional network on 32 closed daily candles and the properties of each candidate base. It estimates a touch within seven days and a one-range reaction within three days of a touch before a breach. Daily candles that leave the event order ambiguous count as touches and are excluded from reaction labels.
+
+Generate and inspect the report first. Use the 1440-minute candle file from the Kraken archive. Add `--with-profile --trade-csv /path/to/XRPUSD.csv` for the trade-backed variant, using matching Kraken trades. Go accepts a 30-day profile only when daily trade totals and price extrema reconcile with the candles. [Kraken OHLCVT archive](https://support.kraken.com/au/articles/360047124832-downloadable-historical-ohlcvt-open-high-low-close-volume-trades-data) · [Kraken trade archive](https://support.kraken.com/articles/360047543791-downloadable-historical-market-data-time-and-sales-)
+
+```sh
+npm run rtm:training -- --retests --coin XRP --pair XXRPZUSD \
+  --kraken-csv /path/to/XRPUSD_1440.csv --output data/rtm-xrp-examples.json
+python scripts/rtm-train.py data/rtm-xrp-examples.json --output data/rtm-xrp-model.json
+```
+
+The exporter requires 250 dates with non-overlapping outcome windows. Each chronological split needs at least eight distinct dates for each touch and reaction outcome. The trainer requires PyTorch in the Python environment. It uses separate splits for fitting, early stopping, calibration and final testing. Artifact export requires better held-out Brier scores than the base-rate and linear models, plus acceptable calibration. Reordering candidates also requires improved held-out selection results against the heuristic.
+
+Set `RTM_RETEST_MODEL` to the artifact's absolute path before starting Next.js. The server checks its version and dimensions, requires the same Kraken pair and feature coverage, and uses closed candles after the test period. The dashboard shows an unavailable state until those conditions are met.
+
+## Market-confluence learning design
 
 Use a temporal model to rank supported scenarios once enough aligned history has been recorded. The structural rules remain the way the dashboard identifies and explains bases.
 
@@ -62,7 +78,7 @@ Use a temporal model to rank supported scenarios once enough aligned history has
 - **Evaluation.** Split chronologically and group coins by market date. Purge overlapping seven-day label windows between splits. Start with at least 250 independent market windows and positive examples spanning more than one regime. Compare against the deterministic replay, a base-rate classifier and a linear volatility baseline. Evaluate probability calibration and Brier score, precision at a fixed alert rate, quantile coverage, and coverage when the model abstains. Record the source, feature version and date ranges with every model artifact.
 - **Promotion.** Enable a neural probability only after it improves on the baselines across held-out periods and meets calibration and coverage gates. Use a held-out calibration split. Return unavailable when the exact series, asset history, regime or calibrated evidence is missing. Multiple coins from the same market date do not multiply the effective market sample.
 
-The dashboard currently runs the RTM base detector and replay. It reports the available independent windows and leaves neural probabilities unavailable until training and validation are completed.
+The dashboard currently runs the market-confluence base detector and replay. Its neural estimates are a future extension of the replay.
 
 Run the offline data preparation command from the repository root. It opens the local scanner database read-only and defaults to XRP. Pass the export folder to compare the exact TradingView indices with the cached Kraken candles.
 
@@ -76,7 +92,7 @@ The report gives the longest run of consecutive common dates and the number of c
 
 The RTM analysis uses a WebAssembly kernel for price-band intersection during both base detection and scenario replay. TypeScript applies the timing and invalidation rules and builds the explanation. The WAT source is in `frontend/src/rtm-zone.wat`. The TypeScript implementation also runs when WebAssembly is unavailable.
 
-For a validated neural model, export an inference artifact and keep training outside the dashboard. Use typed arrays for repeated inference inputs, validate model dimensions and versions at load time, and test the WASM outputs against the training runtime before enabling the model locally.
+Daily coin model training runs offline in Python. Its artifact runs through TypeScript inference on the Next.js server.
 
 ## References
 

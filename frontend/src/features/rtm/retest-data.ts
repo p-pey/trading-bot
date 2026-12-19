@@ -10,6 +10,7 @@ export const candleFeatures = 6;
 export const zoneFeatures = 11;
 export const retestHorizon = coinRtmRules.touchDays + coinRtmRules.reactionDays;
 export const minimumRetestWindows = 250;
+export const minimumRetestOutcomeDates = 8;
 const sides = ['demand', 'supply'] as const;
 
 const clip = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -17,6 +18,37 @@ const clip = (value: number, min: number, max: number) => Math.min(max, Math.max
 export interface RetestInput {
   candles: number[][];
   zone: number[];
+}
+
+interface RetestExample extends RetestInput {
+  cutoff: number;
+  labelEnd: number;
+  touch: number;
+  reaction: number | null;
+  selected: boolean;
+}
+
+export function summarizeRetestSplits(examples: RetestExample[]) {
+  const distinctDates = (rows: RetestExample[]) => [...new Set(rows.map(({ cutoff }) => cutoff))];
+  const dates = distinctDates(examples).sort((a, b) => a - b);
+  const edges = [0, Math.floor(dates.length * 0.55), Math.floor(dates.length * 0.70), Math.floor(dates.length * 0.85), dates.length];
+  const names = ['train', 'validation', 'calibration', 'test'] as const;
+
+  return names.map((name, i) => {
+    const splitDates = dates.slice(edges[i], edges[i + 1]);
+    const firstCutoff = splitDates[0] ?? null;
+    const lastCutoff = splitDates.at(-1) ?? null;
+    const rows = firstCutoff === null || lastCutoff === null
+      ? [] : examples.filter(({ cutoff }) => cutoff >= firstCutoff && cutoff <= lastCutoff);
+    return {
+      name, firstCutoff, lastCutoff, dates: splitDates.length,
+      withTouch: distinctDates(rows.filter(({ touch }) => touch === 1)).length,
+      withoutTouch: distinctDates(rows.filter(({ touch }) => touch === 0)).length,
+      withReaction: distinctDates(rows.filter(({ reaction }) => reaction === 1)).length,
+      withoutReaction: distinctDates(rows.filter(({ reaction }) => reaction === 0)).length,
+      withAmbiguousReaction: distinctDates(rows.filter(({ touch, reaction }) => touch === 1 && reaction === null)).length,
+    };
+  });
 }
 
 export function retestInput(
@@ -83,9 +115,7 @@ function count(result: RetestSummary, outcome: RetestOutcome) {
 
 export function prepareRetests(prices: DailyPrice[], profiles: ReadonlyMap<number, RtmVolumeProfile>, withProfile: boolean) {
   const comparison = { nearest: summary(), ranked: summary(), withProfile: summary(), profileBaseline: summary(), windows: 0 };
-  const examples: (RetestInput & {
-    cutoff: number; labelEnd: number; touch: number; reaction: number | null; selected: boolean;
-  })[] = [];
+  const examples: RetestExample[] = [];
   for (let i = retestHistory; i + retestHorizon < prices.length; i++) {
     const at = prices[i].at;
     // Both sides share a date. Calendar alignment keeps future windows disjoint.
