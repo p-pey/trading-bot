@@ -1,4 +1,4 @@
-import type { ExpansionRun } from '../btc-expansion';
+import { expansionStatus, type ExpansionRun } from '../btc-expansion';
 import type { MarketProject } from '../coin-details';
 import { HOUR, decisionWasMissed, matchingStories, type Story, type Timed } from '../domain';
 import { fetchSnapshot } from './backend';
@@ -7,6 +7,9 @@ import { readPriceForecast, type Snapshot, type SnapshotView } from './contracts
 /** A request-scoped view of an atomic Go snapshot; it has no persistence or write methods. */
 export class ReadModel {
   constructor(private readonly snapshot: Snapshot) { }
+  get demo() {
+    return this.snapshot.demo;
+  }
   all<T>(kind: string, start = 0, end = this.snapshot.at): Timed<T>[] {
     return this.snapshot.rows
       .filter((r) => r.kind === kind && r.at >= start && r.at <= end)
@@ -60,7 +63,7 @@ export function marketProject(db: ReadModel, id: string, pair: string | undefine
   return project && (!pair || pair === project.pair) ? project.profile : undefined;
 }
 
-export function currentExpansionRun(db: ReadModel, now: number) {
+export function readExpansionStatus(db: ReadModel, now: number, missedAt?: number) {
   const run = db.latest<ExpansionRun>('btc-expansion', 'all', now)?.value;
-  return run && run.expires > now ? run : undefined;
+  return expansionStatus(run, missedAt, now);
 }

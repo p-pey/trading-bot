@@ -1,4 +1,4 @@
-import { currentExpansionRun, decisionContext, marketProject, read } from '../../api/read-model';
+import { decisionContext, marketProject, read, readExpansionStatus } from '../../api/read-model';
 import type { BtcRallyStats } from '../../btc-rallies';
 import { closedPriceChanges } from '../../coin-details';
 import { decisionWasMissed, type Asset, type Bar, type Quote } from '../../domain';
@@ -41,7 +41,7 @@ export async function loadMarkets(now: number) {
           };
         }),
         bitcoin,
-        expansion: currentExpansionRun(db, now),
+        expansion: readExpansionStatus(db, now, missedAt),
         rallies: assets.flatMap(({ id, turnover }) => {
           const stats =
             id === 'BTC' ? null : db.latest<BtcRallyStats | null>('btc-rallies', id, now)?.value;
@@ -56,7 +56,7 @@ export async function loadMarkets(now: number) {
     {
       rows: [],
       bitcoin: undefined,
-      expansion: undefined,
+      expansion: { state: 'PENDING' },
       rallies: [],
       run: undefined,
       missedAt: undefined,

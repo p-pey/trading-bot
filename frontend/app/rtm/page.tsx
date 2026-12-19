@@ -11,7 +11,6 @@ import {
   indexIds,
   type IndexId
 } from '../../src/rtm-types';
-import { usesWasmZones } from '../../src/rtm-wasm';
 import { num, signed, usd, utc } from '../ui/format';
 import { PriceForecastPanel } from '../ui/price-forecast-panel';
 import { EmptyState, Metric, PageIntro } from '../ui/primitives';
@@ -44,7 +43,11 @@ export default async function RtmPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const query = await searchParams;
-  const { side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices, coinPrice, demand, supply, weeklyDemand, weeklySupply, coinZone, coinZoneSource, rows, targetZones, path, scenarioBands, fresh, readiness } = await loadRtm(query);
+  const {
+    side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices,
+    coinPrice, demand, supply, weeklyDemand, weeklySupply, coinZone, coinZoneSource, nearest, rankedBase,
+    profile, neural, rows, targetZones, path, scenarioBands, fresh,
+  } = await loadRtm(query);
   return (
     <>
       <PageIntro label="Market structure" title="RTM market bases">
@@ -67,7 +70,9 @@ export default async function RtmPage({
           <div className="rtm-source">
             <span>
               {caps.source} · {caps.daily.length} daily observations · {utc(caps.current.at)}
-              {!fresh && ' · Stale snapshot'}
+              {!fresh && (
+                <> · Stale snapshot · <Link href="/health">Check feed health</Link></>
+              )}
             </span>
             <span>
               BTC dominance {num(100 * (1 - caps.current.TOTAL2 / caps.current.TOTAL), 1)}% · ETH
@@ -211,7 +216,15 @@ export default async function RtmPage({
               </table>
             </div>
           ) : (
-            <EmptyState icon="layers" title="Waiting for market-cap history" />
+            <>
+              <EmptyState
+                icon="layers"
+                title={data ? 'Waiting for market-cap history' : 'Scanner data unavailable'}
+              />
+              <div className="panel-footer">
+                <Link href="/health">Check feed health</Link>
+              </div>
+            </>
           )}
           {manual && !badTargets && (
             <div className="panel-footer">
@@ -231,12 +244,12 @@ export default async function RtmPage({
                 <h2>{data?.chosen?.id ?? 'Coin'} bases</h2>
                 {coinPrice && (
                   <p>
-                    Reference price {usd(coinPrice)} · {utc(data?.quoteAt)}
+                    {data?.priceSource} {usd(coinPrice)} · {utc(data?.priceAt)}
                   </p>
                 )}
               </div>
             </div>
-            {data && prices.length ? (
+            {data && (prices.length > 0 || weeklyDemand || weeklySupply || coinZone) ? (
               <dl className="evidence-list">
                 <div>
                   <dt>Daily demand</dt>
@@ -273,6 +286,22 @@ export default async function RtmPage({
                     {coinZone && ' · ' + coinZoneSource}
                   </dd>
                 </div>
+                {rankedBase && coinZone === rankedBase && (
+                  <>
+                    <div>
+                      <dt>Nearest fresh {side} base</dt>
+                      <dd>{zoneLabel(nearest, usd)}</dd>
+                    </div>
+                    <div>
+                      <dt>30-day trade volume profile at confirmation</dt>
+                      <dd>
+                        {profile
+                          ? `Point of control ${usd(profile.pointOfControl)} · Value area ${usd(profile.valueLow)} to ${usd(profile.valueHigh)}`
+                          : 'Verified trade coverage unavailable'}
+                      </dd>
+                    </div>
+                  </>
+                )}
                 {coinZone && coinPrice && (
                   <div>
                     <dt>Position vs scenario base</dt>
@@ -299,7 +328,7 @@ export default async function RtmPage({
                 </p>
               </div>
             </div>
-            {path ? (
+            {path && path.tested > 0 ? (
               <dl className="evidence-list">
                 <div>
                   <dt>Matching index paths</dt>
@@ -329,13 +358,26 @@ export default async function RtmPage({
                 )}
               </dl>
             ) : (
-              <EmptyState icon="activity" title="Choose three valid market zones" />
+              <EmptyState
+                icon="activity"
+                title={path ? 'No eligible historical paths for this scenario' : 'Choose three valid market zones'}
+              />
             )}
-            <div className="panel-footer">
-              {usesWasmZones ? 'Zone checks use WebAssembly.' : 'Zone checks use TypeScript.'}{' '}
-              Neural model history {readiness} of at least {rtmRules.minimumTrainingEpisodes}{' '}
-              independent windows.
-            </div>
+            {rankedBase && coinZone === rankedBase && (
+              <div className="panel-footer">
+                <h3>First retest outlook</h3>
+                {neural ? (
+                  <>
+                    <dl className="evidence-list">
+                      <div><dt>Touch within 7 days</dt><dd>{num(100 * neural.prediction.touch, 1)}%</dd></div>
+                      <div><dt>Reaction within 3 days of touch</dt><dd>{num(100 * neural.prediction.reactionGivenTouch, 1)}%</dd></div>
+                      <div><dt>Touch followed by reaction</dt><dd>{num(100 * neural.prediction.joint, 1)}%</dd></div>
+                    </dl>
+                    <p>As of {utc(neural.cutoff)} · Validated on {neural.testDates} held-out dates</p>
+                  </>
+                ) : <p>A validated retest probability is unavailable for this base.</p>}
+              </div>
+            )}
           </section>
         </div>
       </div>

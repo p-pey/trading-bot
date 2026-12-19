@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { qualifiesForRallyScreen, type BtcRallyStats } from '../../src/btc-rallies';
-import type { ExpansionRun, ExpansionSignal } from '../../src/btc-expansion';
+import type { ExpansionRun, ExpansionSignal, ExpansionStatus } from '../../src/btc-expansion';
 import { signed, usd, utc } from './format';
 import { EmptyState } from './primitives';
 
@@ -17,7 +17,28 @@ function change(value: number | null, unit: '%' | ' pp') {
   return value == null ? '—' : signed(value) + unit;
 }
 
-function RallyTable({ rows, expansion }: { rows: RallyRow[]; expansion?: ExpansionRun }) {
+const scanLabels: Record<ExpansionStatus['state'], string> = {
+  ACTIVE: 'Unavailable this scan',
+  EXPIRED: 'Scan expired',
+  MISSED: 'Scan missed',
+  PENDING: 'Scan pending',
+};
+
+function ExpansionScanNotice({ status }: { status: Exclude<ExpansionStatus, { state: 'ACTIVE' }> }) {
+  return (
+    <div className="rally-regime">
+      <strong>Expansion scan {status.state.toLowerCase()}</strong>
+      {status.state === 'MISSED' && <span>Missed the {utc(status.cutoff)} cutoff.</span>}
+      {status.state === 'EXPIRED' && <span>Last scan expired {utc(status.expiredAt)}.</span>}
+      <span>
+        Scans run five minutes past each hour. <Link href="/health">Check feed health</Link>
+      </span>
+    </div>
+  );
+}
+
+function RallyTable({ rows, expansion }: { rows: RallyRow[]; expansion: ExpansionStatus }) {
+  const run = expansion.state === 'ACTIVE' ? expansion.run : undefined;
   return (
     <div className="table-scroll" tabIndex={0} role="region" aria-label="Bitcoin rally comparisons">
       <table>
@@ -34,24 +55,27 @@ function RallyTable({ rows, expansion }: { rows: RallyRow[]; expansion?: Expansi
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ id, turnover, stats }) => (
-            <tr key={id}>
-              <th scope="row">
-                <Link href={'/coins/' + encodeURIComponent(id)}>{id} / BTC</Link>
-              </th>
-              <td title={expansion?.signals[id]?.reason}>
-                {expansion?.signals[id] ? signalLabels[expansion.signals[id].state] : 'Pending'}
-              </td>
-              <td className="tabular">{change(stats.medianExcess, ' pp')}</td>
-              <td className="tabular">
-                {stats.wins} / {stats.trials}
-              </td>
-              <td className="tabular">{change(stats.relativeDay, '%')}</td>
-              <td className="tabular">{change(stats.relativeWeek, '%')}</td>
-              <td className="tabular">{change(stats.downsideExcess, ' pp')}</td>
-              <td className="tabular">{usd(turnover, 0)}</td>
-            </tr>
-          ))}
+          {rows.map(({ id, turnover, stats }) => {
+            const signal = run?.signals[id];
+            return (
+              <tr key={id}>
+                <th scope="row">
+                  <Link href={'/coins/' + encodeURIComponent(id)}>{id} / BTC</Link>
+                </th>
+                <td title={signal?.reason}>
+                  {signal ? signalLabels[signal.state] : scanLabels[expansion.state]}
+                </td>
+                <td className="tabular">{change(stats.medianExcess, ' pp')}</td>
+                <td className="tabular">
+                  {stats.wins} / {stats.trials}
+                </td>
+                <td className="tabular">{change(stats.relativeDay, '%')}</td>
+                <td className="tabular">{change(stats.relativeWeek, '%')}</td>
+                <td className="tabular">{change(stats.downsideExcess, ' pp')}</td>
+                <td className="tabular">{usd(turnover, 0)}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -65,15 +89,16 @@ export function BtcRallyScreen({
 }: {
   rows: RallyRow[];
   total: number;
-  expansion?: ExpansionRun;
+  expansion: ExpansionStatus;
 }) {
+  const run = expansion.state === 'ACTIVE' ? expansion.run : undefined;
   const asOf = Math.max(0, ...rows.map(({ stats }) => stats.asOf));
   const current = rows
     .filter(({ stats }) => stats.asOf === asOf)
     .sort((a, b) => b.stats.medianExcess - a.stats.medianExcess);
   const shortlist = current.filter(
     ({ id, stats }) =>
-      expansion?.signals[id]?.state === 'CONFIRMED' || qualifiesForRallyScreen(stats),
+      run?.signals[id]?.state === 'CONFIRMED' || qualifiesForRallyScreen(stats),
   );
   return (
     <section
@@ -91,26 +116,11 @@ export function BtcRallyScreen({
           </p>
         </div>
       </div>
-      <div className="rally-regime">
-        <strong>
-          {expansion?.bitcoin?.confirmed
-            ? 'BTC expansion confirmed'
-            : expansion?.bitcoin
-              ? 'Waiting for BTC expansion'
-              : 'Expansion scan pending'}
-        </strong>
-        {expansion?.bitcoin && (
-          <span>
-            BTC four-hour move {change(expansion.bitcoin.move, '%')} · Previous 24-hour closing high{' '}
-            {usd(expansion.bitcoin.priorHigh)}
-          </span>
-        )}
-        {expansion && (
-          <small>
-            Issued {utc(expansion.issued)} · Expires {utc(expansion.expires)}
-          </small>
-        )}
-      </div>
+      {expansion.state === 'ACTIVE' ? (
+        <ActiveExpansionNotice run={expansion.run} />
+      ) : (
+        <ExpansionScanNotice status={expansion} />
+      )}
       {shortlist.length ? (
         <RallyTable rows={shortlist} expansion={expansion} />
       ) : (
@@ -144,12 +154,15 @@ export function BtcRallyScreen({
 }
 
 export function CoinRallyComparison({
+  id,
   stats,
-  signal,
+  expansion,
 }: {
+  id: string;
   stats?: BtcRallyStats | null;
-  signal?: ExpansionSignal;
+  expansion: ExpansionStatus;
 }) {
+  const signal = expansion.state === 'ACTIVE' ? expansion.run.signals[id] : undefined;
   return (
     <section className="surface data-panel">
       <div className="panel-heading">
@@ -161,10 +174,14 @@ export function CoinRallyComparison({
           Rally screen
         </Link>
       </div>
-      <div className="rally-regime">
-        <strong>{signal ? signalLabels[signal.state] : 'Expansion scan pending'}</strong>
-        {signal && <span>{signal.reason}</span>}
-      </div>
+      {expansion.state === 'ACTIVE' ? (
+        <div className="rally-regime">
+          <strong>{signal ? signalLabels[signal.state] : scanLabels.ACTIVE}</strong>
+          {signal && <span>{signal.reason}</span>}
+        </div>
+      ) : (
+        <ExpansionScanNotice status={expansion} />
+      )}
       {stats ? (
         <dl className="evidence-list">
           <div>
@@ -203,5 +220,33 @@ export function CoinRallyComparison({
       )}
       {stats && <div className="panel-footer">Closed candles through {utc(stats.asOf)}</div>}
     </section>
+  );
+}
+
+function ActiveExpansionNotice({ run }: { run: ExpansionRun }) {
+  const { bitcoin } = run;
+  return (
+    <div className="rally-regime">
+      <strong>
+        {bitcoin?.confirmed
+          ? 'BTC expansion confirmed'
+          : bitcoin
+            ? 'Waiting for BTC expansion'
+            : 'BTC candles unavailable at cutoff'}
+      </strong>
+      {bitcoin && (
+        <span>
+          BTC four-hour move {change(bitcoin.move, '%')} · Latest close {usd(bitcoin.close)} ·
+          Previous 24-hour closing high {usd(bitcoin.priorHigh)}
+        </span>
+      )}
+      {bitcoin && !bitcoin.confirmed && (
+        <span>Confirmation requires a four-hour gain of at least 1% and a close above that high.</span>
+      )}
+      {!bitcoin && (
+        <span><Link href="/health">Check feed health</Link></span>
+      )}
+      <small>Issued {utc(run.issued)} · Expires {utc(run.expires)}</small>
+    </div>
   );
 }

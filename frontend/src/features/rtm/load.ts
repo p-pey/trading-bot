@@ -1,7 +1,8 @@
 import { read } from '../../api/read-model';
+import { readRtmCandles, readRtmProfiles } from '../../api/contracts';
 import { MIN, type Asset, type Quote } from '../../domain';
 import {
-  countTrainingEpisodes,
+  basePosition,
   detectBases,
   manualZone,
   marketIndexSeries,
@@ -14,11 +15,14 @@ import {
   DAY,
   WEEK,
   indexIds,
-  type DailyPrice,
   type IndexId,
   type MarketCaps,
 } from '../../rtm-types';
 import { scenarioBand } from './scenario-band';
+import { detectCoinBases, nearestCoinBase, rankCoinBases } from './coin-bases';
+import { loadRetestModel } from './load-retest-model';
+import { retestInput } from './retest-data';
+import { predictRetest } from './retest-model';
 
 const targetKeys = ['total', 'total2', 'total3'] as const;
 
@@ -38,6 +42,7 @@ export async function loadRtm(query: Record<string, string | string[] | undefine
       levels[1] <= levels[2]);
   const inputPrice = param('coinBase');
   const requestedCoin = param('coin').toUpperCase();
+  const validCoinId = /^[A-Z0-9]{1,32}$/.test(requestedCoin);
   const coinBase = Number(inputPrice);
   const badCoinPrice = Boolean(inputPrice) && (!Number.isFinite(coinBase) || coinBase <= 0);
   const now = Date.now();
@@ -49,26 +54,29 @@ export async function loadRtm(query: Record<string, string | string[] | undefine
       assets.find(({ id }) => id !== 'BTC') ??
       assets[0];
     const prices = chosen
-      ? (db.latest<DailyPrice[]>('rtm-daily', chosen.id, now)?.value ?? [])
+      ? readRtmCandles(db.latest('rtm-daily', chosen.id, now)?.value, now)
       : [];
     const weekly = chosen
-      ? (db.latest<DailyPrice[]>('rtm-weekly', chosen.id, now)?.value ?? [])
+      ? readRtmCandles(db.latest('rtm-weekly', chosen.id, now)?.value, now)
       : [];
     const quote = chosen ? db.latest<Quote>('quote', chosen.id, now) : undefined;
     const hasRecentQuote = quote && now - quote.at < 3 * MIN;
     return {
       assets,
       chosen,
+      demo: db.demo,
+      profiles: chosen ? readRtmProfiles(db.latest('rtm-volume-profile', chosen.id, now)?.value, chosen.pair, now) : undefined,
       forecast: chosen?.id ? db.priceForecast(chosen.id) : undefined,
       prices,
       weekly,
       price: hasRecentQuote ? (quote.value.bid + quote.value.ask) / 2 : prices.at(-1)?.close,
-      quoteAt: hasRecentQuote ? quote.at : prices.at(-1)?.at,
+      priceAt: hasRecentQuote ? quote.at : prices.at(-1)?.at,
+      priceSource: hasRecentQuote ? 'Latest quote' : 'Last daily close',
       caps: db.latest<MarketCaps>('rtm-caps', 'all', now)?.value,
     };
-  }, null, requestedCoin || undefined, now);
+  }, null, validCoinId ? requestedCoin : undefined, now);
   const caps = data?.caps;
-  const unknownCoin = Boolean(requestedCoin && requestedCoin !== data?.chosen?.id);
+  const unknownCoin = Boolean(requestedCoin && (!validCoinId || (data && requestedCoin !== data.chosen?.id)));
   const manualCoin = Boolean(inputPrice && !badCoinPrice && !unknownCoin);
   const hasXrp = data?.assets.some(({ id }) => id === 'XRP');
   const prices = data?.prices ?? [];
@@ -81,8 +89,30 @@ export async function loadRtm(query: Record<string, string | string[] | undefine
   const weeklySupply = coinPrice ? nextBases(weekly, coinPrice, 'supply')[0] : undefined;
   const dailyBase = side === 'demand' ? demand : supply;
   const weeklyBase = side === 'demand' ? weeklyDemand : weeklySupply;
-  const coinZone = manualCoin ? manualZone(coinBase) : (dailyBase ?? weeklyBase);
-  const coinZoneSource = manualCoin ? 'Manual' : dailyBase ? 'Daily' : 'Weekly';
+  const closed = prices.at(-1);
+  const profileHistory = data?.profiles;
+  const structured = closed ? detectCoinBases(prices, closed.at) : [];
+  const ranked = closed ? rankCoinBases(structured, closed.close, side, profileHistory) : [];
+  const nearest = closed ? nearestCoinBase(ranked, closed.close) : undefined;
+  const model = closed && now - closed.at < 2 * DAY && !data?.demo && !manualCoin && !badCoinPrice && !unknownCoin
+    ? await loadRetestModel() : undefined;
+  let neural;
+  if (closed && model && model.coin === data?.chosen?.id && model.pair === data.chosen.pair && closed.at > model.testThrough) {
+    const modelBases = model.withProfile ? structured.filter((base) => profileHistory?.has(base.confirmed)) : structured;
+    const candidates = rankCoinBases(modelBases, closed.close, side, model.withProfile ? profileHistory : undefined).slice(0, 4);
+    const scored = candidates.flatMap((base) => {
+      const input = retestInput(prices, base, model.withProfile ? profileHistory?.get(base.confirmed) : undefined);
+      return input ? [{ base, prediction: predictRetest(model, input) }] : [];
+    });
+    const selected = model.rankValidated ? scored.toSorted((a, b) => b.prediction.joint - a.prediction.joint)[0] : scored[0];
+    if (selected && coinPrice && basePosition(selected.base, coinPrice, side) === 'Approaching') {
+      neural = { ...selected, cutoff: closed.at, testDates: model.testDates, ranked: model.rankValidated };
+    }
+  }
+  const rankedBase = neural?.base ?? ranked.find((base) => coinPrice && basePosition(base, coinPrice, side) === 'Approaching');
+  const profile = rankedBase && profileHistory?.get(rankedBase.confirmed);
+  const coinZone = manualCoin ? manualZone(coinBase) : (rankedBase ?? dailyBase ?? weeklyBase);
+  const coinZoneSource = manualCoin ? 'Manual' : neural?.ranked ? 'Daily neural ranking' : rankedBase ? 'Daily ranked' : dailyBase ? 'Daily' : 'Weekly';
   const rows = caps
     ? indexIds.map((id, i) => {
       const price = caps.current[id];
@@ -111,7 +141,5 @@ export async function loadRtm(query: Record<string, string | string[] | undefine
   const scenarioBands = bands.filter((band) => band !== undefined);
   const fresh =
     caps && now - caps.current.at <= (caps.source === 'TradingView CSV' ? 2 * DAY : 45 * MIN);
-  const readiness = caps ? countTrainingEpisodes(caps.daily) : 0;
-
-  return { side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices, coinPrice, demand, supply, weeklyDemand, weeklySupply, coinZone, coinZoneSource, rows, targetZones, path, scenarioBands, fresh, readiness };
+  return { side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices, coinPrice, demand, supply, weeklyDemand, weeklySupply, coinZone, coinZoneSource, nearest, rankedBase, profile, neural, rows, targetZones, path, scenarioBands, fresh };
 }

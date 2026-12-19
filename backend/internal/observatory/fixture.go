@@ -57,7 +57,7 @@ func (f FixtureMarket) Prices(_ context.Context, a Asset, interval int) ([]Daily
 	out := []DailyPrice{}
 	for i := 0; i < 160; i++ {
 		c := base * (demoWave[i%len(demoWave)] + 0.015*math.Sin(float64(i)/9))
-		out = append(out, DailyPrice{end - int64(159-i)*duration, c, ptr(c * 0.998), ptr(c * 1.002)})
+		out = append(out, DailyPrice{At: end - int64(159-i)*duration, Close: c, Low: ptr(c * 0.998), High: ptr(c * 1.002), Open: ptr(c * 0.999), Volume: ptr(100.0)})
 	}
 	return out, nil
 }

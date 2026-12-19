@@ -14,6 +14,8 @@ The dashboard defaults to CoinBoss daily snapshots and a current observation. It
 
 To analyze exact TradingView levels, export 1D USD data for `CRYPTOCAP:TOTAL`, `CRYPTOCAP:TOTAL2`, and `CRYPTOCAP:TOTAL3`. Set `RTM_INDEX_DIR` to the directory containing `TOTAL.csv`, `TOTAL2.csv`, and `TOTAL3.csv`. The worker matches closed UTC dates common to all three exports. It uses that series for both levels and history until the exports are refreshed.
 
+If the dashboard shows a stale CoinBoss snapshot, check the RTM market caps collector in Feed health. You can start the dashboard with TradingView exports by running `RTM_INDEX_DIR=/path/to/exports npm run dev` from the repository root.
+
 Kraken supplies closed daily OHLC candles for each coin, and the TradingView import keeps the daily high and low when the export includes them. An OHLC range can establish that the price traded through a zone. CoinBoss provides daily sampled values, so a touch requires a sampled value in the zone. Missing UTC dates are kept as gaps.
 
 The coin panel also detects weekly bases from Kraken’s longer OHLC history. The automatic coin scenario uses a daily base when available and a weekly base otherwise. Historical replay always compares the coin’s daily candles with the matched index dates.
@@ -65,14 +67,14 @@ The dashboard currently runs the RTM base detector and replay. It reports the av
 Run the offline data preparation command from the repository root. It opens the local scanner database read-only and defaults to XRP. Pass the export folder to compare the exact TradingView indices with the cached Kraken candles.
 
 ```sh
-node scripts/rtm-training-data.mts --coin XRP --indices /path/to/exports
+npm run rtm:training -- --coin XRP --indices /path/to/exports
 ```
 
-The report counts complete 60-day histories followed by seven closed outcome days, then counts how many of those windows have eligible RTM bases and labeled outcomes. Both sides of the same cutoff stay together. The chronological train, validation, and test groups share no outcome days. A window with missing coin history can still label market alignment. If the cached coin candles cover too short a period, pass a daily USD export for the matching Kraken pair with `--coin-csv /path/to/XRPUSD.csv`. Add `--output data/rtm-training-xrp.json` to save the examples when the source and sample checks pass. The command prepares data for the model and reports sample coverage.
+The report gives the longest run of consecutive common dates and the number of complete windows. One window needs 68 daily closes, including the cutoff close, 60 prior days, and seven outcome days. The report then counts windows with eligible RTM bases and labeled outcomes. Both sides of the same cutoff stay together. The chronological train, validation, and test groups share no outcome days. A window with missing coin history can still label market alignment. If the cached coin candles cover too short a period, pass a daily USD export for the matching Kraken pair with `--coin-csv /path/to/XRPUSD.csv`. Add `--output data/rtm-training-xrp.json` to save the examples when the source and sample checks pass. Run `npm run rtm:training -- --help` for all options.
 
 ## WebAssembly
 
-The current scanner uses a WebAssembly kernel for price-band intersection during both base detection and scenario replay. TypeScript validates the observations, applies the timing and invalidation rules, and builds the explanation. The WAT source is in `src/rtm-zone.wat`; the TypeScript implementation also runs when WebAssembly is unavailable.
+The RTM analysis uses a WebAssembly kernel for price-band intersection during both base detection and scenario replay. TypeScript applies the timing and invalidation rules and builds the explanation. The WAT source is in `frontend/src/rtm-zone.wat`. The TypeScript implementation also runs when WebAssembly is unavailable.
 
 For a validated neural model, export an inference artifact and keep training outside the dashboard. Use typed arrays for repeated inference inputs, validate model dimensions and versions at load time, and test the WASM outputs against the training runtime before enabling the model locally.
 

@@ -137,6 +137,17 @@ type ExpansionRun struct {
 	Signals map[string]ExpansionSignal `json:"signals"`
 }
 
+const (
+	expansionVersion   = "1.1"
+	expansionConfirmed = "CONFIRMED"
+	expansionHorizon   = 4 * Hour
+)
+
+type expansionMarket struct {
+	bars  []Bar
+	quote *Timed[Quote]
+}
+
 func Expansion(b []Bar, hour int64) *BitcoinExpansion {
 	if len(b) < 25 {
 		return nil
@@ -154,7 +165,7 @@ func Expansion(b []Bar, hour int64) *BitcoinExpansion {
 	move := 100 * (b[24].C/b[20].C - 1)
 	return &BitcoinExpansion{move, high, b[24].C, move >= 1 && b[24].C > high}
 }
-func ExpansionFor(a Asset, r *RallyStats, b *BitcoinExpansion, q *Timed[Quote], hour, cutoff int64) ExpansionSignal {
+func ExpansionFor(a Asset, r *RallyStats, b *BitcoinExpansion, coin, btc expansionMarket, hour, cutoff int64) ExpansionSignal {
 	if r == nil || r.AsOf != hour {
 		return ExpansionSignal{"UNAVAILABLE", "Incomplete aligned BTC rally history"}
 	}
@@ -164,10 +175,11 @@ func ExpansionFor(a Asset, r *RallyStats, b *BitcoinExpansion, q *Timed[Quote], 
 	if a.Turnover < 1e6 {
 		return ExpansionSignal{"WATCH", "24-hour turnover is below $1 million"}
 	}
-	if q == nil || q.At > cutoff || cutoff-q.At >= 3*Minute || Spread(q.Value) == nil {
+	spread := freshSpread(coin.quote, cutoff)
+	if spread == nil {
 		return ExpansionSignal{"UNAVAILABLE", "Missing or stale quote at cutoff"}
 	}
-	if *Spread(q.Value) > 0.5 {
+	if *spread > 0.5 {
 		return ExpansionSignal{"WATCH", "Bid–ask spread exceeds 0.5%"}
 	}
 	if b == nil {
@@ -179,5 +191,30 @@ func ExpansionFor(a Asset, r *RallyStats, b *BitcoinExpansion, q *Timed[Quote], 
 	if r.RelativeFourHours <= 0 {
 		return ExpansionSignal{"SETUP", "BTC expanded. The coin has yet to outperform it over four hours"}
 	}
-	return ExpansionSignal{"CONFIRMED", "BTC broke out and the coin outperformed BTC over four hours"}
+	benchmarkSpread := freshSpread(btc.quote, cutoff)
+	if benchmarkSpread == nil {
+		return ExpansionSignal{"UNAVAILABLE", "Missing or stale BTC quote at cutoff"}
+	}
+	if *benchmarkSpread > 0.5 {
+		return ExpansionSignal{"WATCH", "BTC bid–ask spread exceeds 0.5%"}
+	}
+	ratio := pairedMidRatio(coin.quote, btc.quote, cutoff)
+	if ratio == nil {
+		return ExpansionSignal{"UNAVAILABLE", "Coin and BTC quotes must come from the same poll"}
+	}
+	coinStart, btcStart := expansionStartClose(coin.bars, hour), expansionStartClose(btc.bars, hour)
+	if !positive(coinStart) || !positive(btcStart) {
+		return ExpansionSignal{"UNAVAILABLE", "Missing aligned closes from four hours before the breakout"}
+	}
+	if *ratio <= coinStart/btcStart {
+		return ExpansionSignal{"SETUP", "The coin gave back its four-hour gain against BTC by cutoff"}
+	}
+	return ExpansionSignal{expansionConfirmed, "BTC broke out and the coin was still outperforming at cutoff"}
+}
+
+func expansionStartClose(bars []Bar, hour int64) float64 {
+	if len(bars) < 5 || bars[len(bars)-1].T != hour-Hour || bars[len(bars)-5].T != hour-expansionHorizon-Hour {
+		return 0
+	}
+	return bars[len(bars)-5].C
 }

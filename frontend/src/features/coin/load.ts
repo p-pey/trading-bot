@@ -1,4 +1,4 @@
-import { coinNews, currentExpansionRun, decisionContext, marketProject, read } from '../../api/read-model';
+import { coinNews, decisionContext, marketProject, read, readExpansionStatus } from '../../api/read-model';
 import type { BtcRallyStats } from '../../btc-rallies';
 import { closedPriceChanges, priceRanges, type PriceRanges } from '../../coin-details';
 import {
@@ -33,7 +33,7 @@ export async function loadCoin(id: string, now: number) {
       bars,
       changes: closedPriceChanges(bars),
       rallies: db.latest<BtcRallyStats | null>('btc-rallies', id, now)?.value,
-      expansion: currentExpansionRun(db, now)?.signals[id],
+      expansion: readExpansionStatus(db, now, missedAt),
       ranges:
         db.latest<PriceRanges | null>('price-ranges', id, now)?.value ?? priceRanges(bars ?? []),
       position: db.latest<Position>('position', id, now),

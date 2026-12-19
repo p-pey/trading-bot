@@ -38,6 +38,21 @@ export interface ExpansionRun {
   signals: Record<string, ExpansionSignal>;
 }
 
+export type ExpansionStatus =
+  | { state: 'ACTIVE'; run: ExpansionRun }
+  | { state: 'EXPIRED'; expiredAt: number }
+  | { state: 'MISSED'; cutoff: number }
+  | { state: 'PENDING' };
+
+export function expansionStatus(run: ExpansionRun | undefined, missedAt: number | undefined, now: number): ExpansionStatus {
+  if (missedAt !== undefined && missedAt > (run?.cutoff ?? 0)) {
+    return { state: 'MISSED', cutoff: missedAt };
+  }
+  if (!run) return { state: 'PENDING' };
+  if (run.expires <= now) return { state: 'EXPIRED', expiredAt: run.expires };
+  return { state: 'ACTIVE', run };
+}
+
 export function bitcoinExpansion(bars: Bar[], hour: number): BitcoinExpansion | null {
   const recent = bars.slice(-25);
   if (recent.length < 25 || recent.some((bar, i) => bar.t !== hour - (25 - i) * HOUR)) return null;

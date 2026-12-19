@@ -7,7 +7,7 @@ import {
 } from '../src/btc-rallies.ts';
 import { closedPriceChanges } from '../src/coin-details.ts';
 import { DECISION_DELAY, HOUR, MIN, type Bar } from '../src/domain.ts';
-import { bitcoinExpansion, expansionSignal, type ExpansionRun } from '../src/btc-expansion.ts';
+import { bitcoinExpansion, expansionSignal, expansionStatus, type ExpansionRun } from '../src/btc-expansion.ts';
 import { FixtureMarket } from './reference/fixture.ts';
 import { Scanner } from './reference/scanner.ts';
 import { Store } from './reference/storage.ts';
@@ -38,6 +38,18 @@ test('price changes use exact 1 and 24 hour closing prices', () => {
   assert.ok(Math.abs(changes.change24h! - 100 * (1.005 ** 24 - 1)) < 1e-8);
   assert.equal(closedPriceChanges(bars.filter((_, n) => n !== 718))?.change1h, undefined);
   assert.equal(changes.asOf, bars.at(-1)!.t + HOUR);
+});
+
+test('the expansion panel distinguishes pending, expired, and missed hourly scans', () => {
+  const cutoff = 100 * HOUR + 5 * MIN;
+  const run: ExpansionRun = {
+    version: '1.0', cutoff, issued: cutoff, expires: cutoff + HOUR, bitcoin: null, signals: {},
+  };
+
+  assert.deepEqual(expansionStatus(undefined, undefined, cutoff), { state: 'PENDING' });
+  assert.deepEqual(expansionStatus(run, cutoff - HOUR, cutoff), { state: 'ACTIVE', run });
+  assert.deepEqual(expansionStatus(run, undefined, run.expires), { state: 'EXPIRED', expiredAt: run.expires });
+  assert.deepEqual(expansionStatus(run, run.expires, run.expires + MIN), { state: 'MISSED', cutoff: run.expires });
 });
 
 test('a BTC expansion needs fresh evidence, a breakout and coin outperformance', () => {

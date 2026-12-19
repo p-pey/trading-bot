@@ -27,7 +27,7 @@ The market table and coin pages receive Kraken spot quote changes over WebSocket
 
 The market table shows signed 1-hour and 24-hour price changes from closed hourly candles. The BTC rally screen compares markets over 30 days of four-hour intervals. It highlights coins that typically beat BTC during its rallies and have gained against it over the past day and week. The selloff column shows how the same coin performed relative to BTC when Bitcoin fell.
 
-The worker also runs the [BTC expansion strategy](BTC_EXPANSION_STRATEGY.md) on every completed hourly scan. A confirmed expansion signal requires a BTC breakout and simultaneous outperformance from the coin. The BTC rally screen shows setups, confirmed signals and the scan’s expiry.
+The worker also runs the [BTC expansion strategy](BTC_EXPANSION_STRATEGY.md) on every completed hourly scan. A confirmed expansion signal requires a BTC breakout and coin outperformance that still holds in paired quotes at cutoff. The BTC rally screen shows setups, confirmed signals and the scan’s expiry. The Outcomes page reports four-hour BTC-relative returns by strategy version.
 
 Open **RTM market bases** to align TOTAL, TOTAL2, and TOTAL3 supply or demand zones with a coin’s next base. The dashboard starts with public CoinBoss snapshots and Kraken daily candles. Set `RTM_INDEX_DIR` to use your own TradingView daily exports. The [RTM market confluence strategy](RTM_MARKET_CONFLUENCE_STRATEGY.md) documents the levels, replay, and neural-model validation design.
 

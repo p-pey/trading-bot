@@ -22,12 +22,13 @@ The Markets page ranks matching coins by median rally edge. The expanded table i
 
 To qualify for a **Setup**, a coin must have a positive median rally edge, beat BTC in more than half of the matched rallies and have positive 24-hour and 7-day BTC-relative returns. It also needs at least $1 million in rolling 24-hour USD turnover from the latest universe snapshot and a valid bid and ask observed within three minutes before the cutoff, with a spread of no more than 0.5%.
 
-The scanner publishes a **Confirmed signal** only when both of these additional conditions are met.
+The scanner publishes a **Confirmed signal** when these additional conditions are met.
 
 1. BTC gained at least 1% over the latest four closed hours, and its latest hourly close exceeds all 24 preceding hourly closes.
 2. The coin’s BTC-denominated price rose over those same four closed hours.
+3. The latest coin and BTC quotes available at the cutoff come from the same poll less than three minutes earlier. The BTC spread is at most 0.5%, and the coin/BTC midpoint ratio still exceeds the ratio at the start of the four-hour move. This check is part of strategy version 1.1.
 
-For example, if BTC rises 2% and the coin rises 3% over the same four hours, the coin gained 1 percentage point more than BTC. Its price measured in BTC rose about 0.98%. If the earlier setup conditions and BTC breakout also hold, the scanner confirms the signal.
+If BTC rises 2% and the coin rises 3% over the same four hours, the coin gained 1 percentage point more than BTC. Its price measured in BTC rose about 0.98%. If the coin gives back that entire relative gain before cutoff, it stays a Setup.
 
 **Watch** means the market misses a setup condition or liquidity requirement. **Unavailable** means required candles or quotes are missing or stale. A market can remain a Setup after BTC breaks out while the coin catches up. The dashboard displays the reason for each state.
 
@@ -35,12 +36,20 @@ For example, if BTC rises 2% and the coin rises 3% over the same four hours, the
 
 `npm start` and `npm run dev` start quote collection, the live WebSocket and the hourly analysis. The BTC rally screen fills as the candle collector receives aligned history. The scanner evaluates the strategy five minutes after each UTC hour and publishes a dated, versioned result. Decisions use observations collected by the cutoff. The result expires at the next hourly cutoff. A missed scan records a gap, and the next completed scan evaluates fresh inputs.
 
+If the expansion panel shows an expired or missed scan, open Feed health to see the last candle and quote requests. The scanner retries failed hourly candle requests throughout the hour. Candles collected after the cutoff can refresh the historical rally screen. Published decisions keep their original evidence.
+
 The existing **Directional score** addresses the coin’s USD outlook. **Expansion signal** addresses outperformance against BTC and appears on the BTC rally screen and coin page. The strategy issues research signals without placing orders.
 
 ## How to measure results
 
-For each historical Confirmed signal, compare the coin/BTC midpoint at issuance with its midpoint four hours later using quotes already observed by each timestamp. A positive change is a hit. For missing or stale quotes, count the outcome as unavailable. Keep expired and missed signals in the record. Report sample size, hit rate, median BTC-relative change and drawdowns before interpreting results.
+The Outcomes page summarizes published scans by strategy version for the last seven days. It shows the number of scans, scans with confirmations, confirmed coins, measured outcomes, pending outcomes, and outcomes with missing quote pairs. Several coins can confirm in the same scan, and adjacent scans can share much of their four-hour outcome window.
 
-The one-percent BTC trigger, $1 million turnover floor, sample floor and historical lookback are initial assumptions. Evaluate them on time-ordered samples and reserve separate dates for validation before changing thresholds. High historical upside can come with larger losses in BTC selloffs. These rules are implemented as deterministic TypeScript so the inputs, decision and outcome can be reproduced.
+For each historical Confirmed signal, Go compares the coin/BTC midpoint at issuance with its midpoint four hours later. Each endpoint uses the latest quotes at or before that endpoint, with both quotes from the same poll and less than three minutes old. A strictly positive BTC-relative change is a hit. The hit rate and median use measured outcomes only. Completed scans stay in the published history after expiry. Missed scans are recorded in Feed health.
+
+## Plan for evaluating changes
+
+1. Use version 1.1 and track both confirmation frequency and quote coverage. The cutoff check addresses reversals between candle close and signal issuance.
+2. Once there are enough distinct BTC breakouts across multiple market conditions, compare version 1.1 with the closed-candle rule on the same recorded inputs. Track subsequent BTC-relative returns, downside and the percentage of candidates each rule confirms.
+3. Reserve a later period for validation. Group the coins by BTC event and keep overlapping four-hour outcome windows on the same side of each split. Use that comparison before changing the BTC trigger, turnover floor, historical sample floor or lookback.
 
 The historical inputs come from [Kraken’s spot OHLC endpoint](https://docs.kraken.com/api-reference/market-data/get-ohlc-data). Live prices come from the [Kraken public ticker WebSocket](https://docs.kraken.com/exchange/api-reference/spot-websocket-v2/ticker).

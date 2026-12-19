@@ -30,12 +30,14 @@ The envelope is typed in `frontend/src/api/contracts.ts`. Observation values pre
 | `markets` | Latest quotes, hourly bars, profiles, signals, BTC expansion/rallies, mood, run context |
 | `coin&id=BTC` | Coin detail data, BTC quote, seven-day signal/story history, measured outcomes, eligible price forecast |
 | `health` | Collector states, heartbeat, seven-day decision gaps |
-| `performance` | Seven-day decisions and their measured outcomes |
+| `performance` | Seven-day directional decisions and outcomes, plus BTC expansion outcome summaries by strategy version |
 | `rtm` | Universe, selected coin quote and daily/weekly prices, market-cap history, latest decision gap, eligible price forecast (optional `id`; defaults to XRP, another altcoin, then BTC) |
 
 A single SQLite read transaction supplies each snapshot. Views bound the data returned; clients cannot submit SQL, arbitrary queries, writes, or collection requests. Next.js uses a request-local read model over these committed rows. The API does not expose a general-purpose database protocol.
 
 A `price-forecast` row is derived for the selected coin from the latest visible, unexpired hourly decision. Its `at` matches `issuedAt`, and `targetAt` is four hours after issuance. All timestamps are Unix milliseconds. `reference` is the signal’s USD midprice. `estimate`, `low`, and `high` are USD values. `technicalPoints` and `newsPoints` are the stored technical contribution and combined event and sentiment contributions. `headlines` counts matched headlines, while `samples` counts the observed four-hour moves used for the range. The row is absent when the signal or required inputs are unavailable or a newer decision gap is visible.
+
+Each `btc-expansion-performance` row summarizes one visible strategy `version` from the last seven days. Its `id` is the version and `at` is the snapshot time. `scans` counts published scans and `confirmingScans` counts scans with one or more confirmations. `confirmed` counts coin signals and equals the sum of `measured`, `pending`, and `unavailable`. Before issuance plus four hours a confirmation is pending. After that it is unavailable if an endpoint lacks valid coin and BTC quotes from the same poll less than three minutes old. `hitRate` is the percentage of measured signals with a positive BTC-relative midpoint return, and `median` is the median of those returns in percent. Both are `null` when `measured` is zero.
 
 ## WebSocket /quotes
 

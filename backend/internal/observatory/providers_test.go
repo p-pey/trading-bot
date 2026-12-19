@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -48,7 +50,7 @@ func TestProjectIdentityAndSafeLinks(t *testing.T) {
 }
 func TestCSVClosedDaysAndValidation(t *testing.T) {
 	now := int64(1800000000000) / Day * Day
-	csv := "time,close,low,high\n2026-01-01,100,90,110\n"
+	csv := "\uFEFFtime,close,low,high\n2026-01-01,100,90,110\n"
 	rows, e := ParseDailyCSV(csv, now)
 	must(t, e)
 	if len(rows) != 1 {
@@ -72,6 +74,26 @@ func TestProviderErrorsAndCancellation(t *testing.T) {
 	cancel()
 	if _, e := market.request(ctx, server.URL); e == nil {
 		t.Fatal("cancellation ignored")
+	}
+}
+
+func TestProviderCooldownPreservesRateLimitStatus(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+	market := NewPublicMarket("")
+	for i := 0; i < 2; i++ {
+		_, err := market.request(context.Background(), server.URL)
+		if err == nil || !strings.Contains(err.Error(), "HTTP 429") || !strings.Contains(err.Error(), "retry after") {
+			t.Fatalf("rate limit details missing: %v", err)
+		}
+	}
+	if requests.Load() != 1 {
+		t.Fatalf("made %d requests during provider cooldown", requests.Load())
 	}
 }
 func TestTickerValidation(t *testing.T) {

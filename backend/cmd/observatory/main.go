@@ -18,8 +18,19 @@ func main() {
 	probe := flag.Bool("probe", false, "check public market providers and exit")
 	rtmIndices := flag.String("rtm-indices", "", "read TradingView daily exports and write the closed index history as JSON")
 	rtmCoin := flag.String("rtm-coin-csv", "", "write closed daily coin candles from a TradingView export as JSON")
+	rtmKraken := flag.String("rtm-kraken-daily", "", "write closed daily candles from a Kraken 1440-minute OHLCVT archive")
+	rtmTrades := flag.String("rtm-trade-csv", "", "include profiles compiled from the matching Kraken trade CSV")
 	flag.Parse()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if *rtmKraken != "" {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		if err := writeKrakenRtm(ctx, *rtmKraken, *rtmTrades, time.Now().UnixMilli()); err != nil {
+			logger.Error("load Kraken RTM archive", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *rtmCoin != "" {
 		if err := writeClosedCoinCandles(*rtmCoin, time.Now().UnixMilli()); err != nil {
 			logger.Error("load RTM coin candles", "error", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -17,6 +18,8 @@ type DailyPrice struct {
 	Close float64  `json:"close"`
 	Low   *float64 `json:"low,omitempty"`
 	High  *float64 `json:"high,omitempty"`
+	Open  *float64 `json:"open,omitempty"`
+	Volume *float64 `json:"volume,omitempty"`
 }
 type CapPoint struct {
 	At            int64                 `json:"at"`
@@ -83,7 +86,7 @@ func ParseCaps(raw obj, now int64) (MarketCaps, error) {
 	return MarketCaps{"CoinBoss proxy", *current, daily}, nil
 }
 func ParseDailyCSV(text string, now int64) (map[int64]DailyPrice, error) {
-	r := csv.NewReader(strings.NewReader(strings.TrimSpace(text)))
+	r := csv.NewReader(strings.NewReader(strings.TrimPrefix(strings.TrimSpace(text), "\uFEFF")))
 	rows, e := r.ReadAll()
 	if e != nil {
 		return nil, e
@@ -101,7 +104,7 @@ func ParseDailyCSV(text string, now int64) (map[int64]DailyPrice, error) {
 		return nil, errors.New("TradingView CSV requires time and close columns")
 	}
 	out := map[int64]DailyPrice{}
-	for _, row := range rows[1:] {
+	for i, row := range rows[1:] {
 		timestamp := strings.TrimSpace(row[ti])
 		at, e := strconv.ParseInt(timestamp, 10, 64)
 		if e == nil {
@@ -115,13 +118,13 @@ func ParseDailyCSV(text string, now int64) (map[int64]DailyPrice, error) {
 				date, e = time.Parse("2006-01-02", timestamp)
 			}
 			if e != nil {
-				return nil, e
+				return nil, fmt.Errorf("record %d: invalid time %q", i+2, timestamp)
 			}
 			at = date.UnixMilli()
 		}
 		close, e := strconv.ParseFloat(strings.TrimSpace(row[ci]), 64)
 		if e != nil || at <= 0 || at%Day != 0 || !positive(close) {
-			return nil, errors.New("use 1D USD TradingView exports with UTC timestamps")
+			return nil, fmt.Errorf("record %d: expected a UTC daily timestamp and a positive close", i+2)
 		}
 		if at+Day > now {
 			continue
@@ -131,7 +134,7 @@ func ParseDailyCSV(text string, now int64) (map[int64]DailyPrice, error) {
 			if i, ok := fields[key]; ok {
 				v, e := strconv.ParseFloat(strings.TrimSpace(row[i]), 64)
 				if e != nil || !positive(v) || (key == "low" && v > close) || (key == "high" && v < close) {
-					return nil, errors.New("invalid CSV range")
+					return nil, fmt.Errorf("record %d: invalid %s", i+2, key)
 				}
 				if key == "low" {
 					p.Low = ptr(v)
@@ -148,13 +151,14 @@ func ReadTradingViewCaps(dir string, now int64) (MarketCaps, error) {
 	series := []map[int64]DailyPrice{}
 	ids := []string{"TOTAL", "TOTAL2", "TOTAL3"}
 	for _, id := range ids {
-		b, e := os.ReadFile(filepath.Join(dir, id+".csv"))
+		file := filepath.Join(dir, id+".csv")
+		b, e := os.ReadFile(file)
 		if e != nil {
 			return MarketCaps{}, e
 		}
 		rows, e := ParseDailyCSV(string(b), now)
 		if e != nil {
-			return MarketCaps{}, e
+			return MarketCaps{}, fmt.Errorf("parse %s: %w", file, e)
 		}
 		series = append(series, rows)
 	}

@@ -36,11 +36,17 @@ type PublicMarket struct {
 	Client   *http.Client
 	IndexDir string
 	mu       sync.Mutex
-	next     map[string]time.Time
+	schedule map[string]providerSchedule
+}
+
+type providerSchedule struct {
+	next        time.Time
+	retryAfter  time.Time
+	retryStatus int
 }
 
 func NewPublicMarket(dir string) *PublicMarket {
-	return &PublicMarket{Client: &http.Client{Timeout: 10 * time.Second}, IndexDir: dir, next: map[string]time.Time{}}
+	return &PublicMarket{Client: &http.Client{Timeout: 10 * time.Second}, IndexDir: dir, schedule: map[string]providerSchedule{}}
 }
 func wait(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
@@ -60,22 +66,26 @@ func (p *PublicMarket) request(ctx context.Context, address string) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	spacing := map[string]time.Duration{"api.kraken.com": time.Second, "api.coinpaprika.com": 250 * time.Millisecond, "api.coingecko.com": 12500 * time.Millisecond}[u.Hostname()]
+	host := u.Hostname()
+	spacing := map[string]time.Duration{"api.kraken.com": time.Second, "api.coinpaprika.com": 250 * time.Millisecond, "api.coingecko.com": 12500 * time.Millisecond}[host]
+	maxWait := max(10*time.Second, spacing)
 	for attempt := 0; attempt < 2; attempt++ {
 		p.mu.Lock()
-		slot := p.next[u.Hostname()]
-		if slot.Before(time.Now()) {
-			slot = time.Now()
+		schedule := p.schedule[host]
+		now := time.Now()
+		slot := schedule.next
+		if slot.Before(now) {
+			slot = now
 		}
-		maxWait := 10 * time.Second
-		if spacing > maxWait {
-			maxWait = spacing
-		}
-		if time.Until(slot) > maxWait {
+		if slot.Sub(now) > maxWait {
 			p.mu.Unlock()
-			return nil, errors.New("provider cooling down")
+			if schedule.retryAfter.After(now) {
+				return nil, fmt.Errorf("HTTP %d from %s, retry after %s", schedule.retryStatus, host, schedule.retryAfter.UTC().Format(time.RFC3339))
+			}
+			return nil, fmt.Errorf("request queue full for %s", host)
 		}
-		p.next[u.Hostname()] = slot.Add(spacing)
+		schedule.next = slot.Add(spacing)
+		p.schedule[host] = schedule
 		p.mu.Unlock()
 		if err = wait(ctx, time.Until(slot)); err != nil {
 			return nil, err
@@ -101,7 +111,7 @@ func (p *PublicMarket) request(ctx context.Context, address string) ([]byte, err
 			return body, nil
 		}
 		if r.StatusCode != 429 && r.StatusCode != 502 && r.StatusCode != 503 && r.StatusCode != 504 {
-			return nil, fmt.Errorf("HTTP %d from %s", r.StatusCode, u.Hostname())
+			return nil, fmt.Errorf("HTTP %d from %s", r.StatusCode, host)
 		}
 		backoff := time.Second
 		if n, e := strconv.Atoi(r.Header.Get("Retry-After")); e == nil {
@@ -114,12 +124,18 @@ func (p *PublicMarket) request(ctx context.Context, address string) ([]byte, err
 		}
 		p.mu.Lock()
 		until := time.Now().Add(backoff)
-		if until.After(p.next[u.Hostname()]) {
-			p.next[u.Hostname()] = until
+		schedule = p.schedule[host]
+		if until.After(schedule.next) {
+			schedule.next = until
 		}
+		if until.After(schedule.retryAfter) {
+			schedule.retryAfter = until
+			schedule.retryStatus = r.StatusCode
+		}
+		p.schedule[host] = schedule
 		p.mu.Unlock()
 		if attempt == 1 {
-			return nil, fmt.Errorf("HTTP %d from %s", r.StatusCode, u.Hostname())
+			return nil, fmt.Errorf("HTTP %d from %s, retry after %s", schedule.retryStatus, host, schedule.retryAfter.UTC().Format(time.RFC3339))
 		}
 	}
 	return nil, errors.New("request attempts exhausted")
@@ -245,7 +261,7 @@ func (p *PublicMarket) Quotes(ctx context.Context) (map[string]Quote, error) {
 	}
 	return out, nil
 }
-func ParseSpotBars(raw obj, pair string, limit int) ([]Bar, error) {
+func spotClosedRows(raw obj, pair string, limit int) ([]any, error) {
 	rows, ok := raw[pair]
 	if !ok {
 		count := 0
@@ -267,17 +283,32 @@ func ParseSpotBars(raw obj, pair string, limit int) ([]Bar, error) {
 	if len(a) > limit {
 		a = a[len(a)-limit:]
 	}
+	return a, nil
+}
+
+func parseSpotBar(r []any) (Bar, error) {
+	if len(r) < 7 {
+		return Bar{}, errors.New("invalid OHLC row")
+	}
+	t, h, l, c, v := number(r[0]), number(r[2]), number(r[3]), number(r[4]), number(r[6])
+	if !positive(t) || t != float64(int64(t)) || int64(t)%3600 != 0 || !positive(h) || !positive(l) || !positive(c) || !finite(v) || v < 0 || c > h || c < l {
+		return Bar{}, errors.New("invalid OHLC")
+	}
+	return Bar{int64(t) * 1000, h, l, c, v}, nil
+}
+
+func ParseSpotBars(raw obj, pair string, limit int) ([]Bar, error) {
+	rows, e := spotClosedRows(raw, pair, limit)
+	if e != nil {
+		return nil, e
+	}
 	out := []Bar{}
-	for _, row := range a {
-		r := list(row)
-		if len(r) < 7 {
-			return nil, errors.New("invalid OHLC row")
+	for _, row := range rows {
+		b, e := parseSpotBar(list(row))
+		if e != nil {
+			return nil, e
 		}
-		t, h, l, c, v := number(r[0]), number(r[2]), number(r[3]), number(r[4]), number(r[6])
-		if !positive(t) || t != float64(int64(t)) || int64(t)%3600 != 0 || !positive(h) || !positive(l) || !positive(c) || !finite(v) || v < 0 || c > h || c < l {
-			return nil, errors.New("invalid OHLC")
-		}
-		out = append(out, Bar{int64(t) * 1000, h, l, c, v})
+		out = append(out, b)
 	}
 	return out, nil
 }
@@ -293,17 +324,26 @@ func (p *PublicMarket) Prices(ctx context.Context, a Asset, interval int) ([]Dai
 	if e != nil {
 		return nil, e
 	}
-	bars, e := ParseSpotBars(raw, a.Pair, 720)
+	rows, e := spotClosedRows(raw, a.Pair, 720)
 	if e != nil {
 		return nil, e
 	}
 	out := []DailyPrice{}
 	duration := int64(interval) * Minute
-	for _, b := range bars {
+	for _, row := range rows {
+		r := list(row)
+		b, e := parseSpotBar(r)
+		if e != nil {
+			return nil, e
+		}
+		open := number(r[1])
+		if !positive(open) || open < b.L || open > b.H {
+			return nil, errors.New("invalid Kraken candle open")
+		}
 		if b.T%Day != 0 || b.T+duration > nowMillis() {
 			return nil, errors.New("invalid Kraken candle timestamps")
 		}
-		out = append(out, DailyPrice{b.T + duration, b.C, ptr(b.L), ptr(b.H)})
+		out = append(out, DailyPrice{At: b.T + duration, Close: b.C, Low: ptr(b.L), High: ptr(b.H), Open: &open, Volume: ptr(b.V)})
 	}
 	return out, nil
 }

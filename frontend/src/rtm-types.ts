@@ -11,6 +11,17 @@ export interface DailyPrice {
   close: number;
   low?: number;
   high?: number;
+  open?: number;
+  volume?: number;
+}
+
+export interface RtmVolumeProfile {
+  startAt: number;
+  endAt: number;
+  pointOfControl: number;
+  valueLow: number;
+  valueHigh: number;
+  volume: number;
 }
 
 export interface CapPoint extends IndexLevels {

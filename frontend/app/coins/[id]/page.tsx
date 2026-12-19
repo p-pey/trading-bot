@@ -133,7 +133,7 @@ export default async function Coin({ params }: { params: Promise<{ id: string; }
             />
           )}
         </section>
-        {id !== 'BTC' && <CoinRallyComparison stats={data.rallies} signal={data.expansion} />}
+        {id !== 'BTC' && <CoinRallyComparison id={id} stats={data.rallies} expansion={data.expansion} />}
         <div className="details-grid coin-project-grid">
           <CoinProject name={name} profile={profile} />
           <CoinThreads name={name} id={id} reddit={profile?.reddit} forum={profile?.forum} />

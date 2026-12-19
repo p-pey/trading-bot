@@ -1,9 +1,10 @@
+import { readExpansionPerformance, type ExpansionPerformance } from '../../api/contracts';
 import { read } from '../../api/read-model';
 import { HOUR } from '../../domain';
 import { type Issued } from '../../outcomes';
 
 export async function loadPerformance(now: number) {
-  const groups = await read('performance', (db) => {
+  return read('performance', (db) => {
     const stats = new Map<string, number[]>();
     const add = (k: string, v: number) => {
       const a = stats.get(k) ?? [];
@@ -19,7 +20,7 @@ export async function loadPerformance(now: number) {
       add('Always bullish', change);
       add('Technical direction', Math.sign(s.components.technical ?? 0) * change);
     }
-    return [...stats].map(([label, a]) => {
+    const groups = [...stats].map(([label, a]) => {
       a.sort((x, y) => x - y);
       return {
         label,
@@ -28,6 +29,11 @@ export async function loadPerformance(now: number) {
         median: (a[Math.floor((a.length - 1) / 2)] + a[Math.floor(a.length / 2)]) / 2,
       };
     });
-  }, [], undefined, now);
-  return { groups };
+    const expansion: ExpansionPerformance[] = [];
+    for (const { value } of db.all('btc-expansion-performance')) {
+      const summary = readExpansionPerformance(value);
+      if (summary) expansion.push(summary);
+    }
+    return { groups, expansion };
+  }, { groups: [], expansion: [] }, undefined, now);
 }

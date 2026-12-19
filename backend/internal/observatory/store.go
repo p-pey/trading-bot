@@ -117,7 +117,7 @@ func (s *Store) Release(owner string) error {
 }
 func (s *Store) Prune(now int64) error {
 	return s.Transaction(func(q Queryer) error {
-		_, err := q.Exec("DELETE FROM observation WHERE kind IN ('lease','health','feed','bars','price-ranges','btc-rallies','rtm-caps','rtm-daily','rtm-weekly') AND at<?", now-7*Day)
+		_, err := q.Exec("DELETE FROM observation WHERE kind IN ('lease','health','feed','bars','price-ranges','btc-rallies','rtm-caps','rtm-daily','rtm-weekly','rtm-volume-profile') AND at<?", now-7*Day)
 		if err != nil {
 			return err
 		}
@@ -130,17 +130,23 @@ func Outcome(q Queryer, s Signal, now int64) (*float64, error) {
 	if now < target {
 		return nil, nil
 	}
-	first, err := Latest[Quote](q, "quote", s.ID, s.Issued)
+	first, last, err := quoteEndpoints(q, s.ID, s.Issued, target)
 	if err != nil {
 		return nil, err
 	}
-	last, err := Latest[Quote](q, "quote", s.ID, target)
-	if err != nil {
-		return nil, err
-	}
-	if first == nil || last == nil || s.Issued-first.At >= 3*Minute || target-last.At >= 3*Minute || Spread(first.Value) == nil || Spread(last.Value) == nil {
+	if freshSpread(first, s.Issued) == nil || freshSpread(last, target) == nil {
 		return nil, nil
 	}
 	return ptr(100 * ((last.Value.Bid+last.Value.Ask)/(first.Value.Bid+first.Value.Ask) - 1)), nil
 }
+
+func quoteEndpoints(q Queryer, id string, start, end int64) (*Timed[Quote], *Timed[Quote], error) {
+	first, err := Latest[Quote](q, "quote", id, start)
+	if err != nil {
+		return nil, nil, err
+	}
+	last, err := Latest[Quote](q, "quote", id, end)
+	return first, last, err
+}
+
 func nowMillis() int64 { return time.Now().UnixMilli() }

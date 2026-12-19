@@ -24,6 +24,7 @@
     "test:web": "npm run test --workspace frontend",
     "typecheck": "npm run typecheck --workspace frontend",
     "lint": "npm run backend:lint && npm run typecheck",
-    "probe": "node scripts/backend.mjs probe"
+    "probe": "node scripts/backend.mjs probe",
+    "rtm:training": "node scripts/rtm-training-data.mts"
   }
 }

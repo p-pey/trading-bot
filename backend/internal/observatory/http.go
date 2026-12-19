@@ -65,7 +65,7 @@ func (s *Store) Snapshot(view, id string, now int64, demo bool) (Snapshot, error
 	case "performance":
 		history = []string{"signal"}
 	case "rtm":
-		kinds = append(kinds, "quote", "rtm-daily", "rtm-weekly", "rtm-caps", "decision-gap")
+		kinds = append(kinds, "quote", "rtm-daily", "rtm-weekly", "rtm-caps", "rtm-volume-profile", "decision-gap")
 	default:
 		return out, fmt.Errorf("unknown view %q", view)
 	}
@@ -137,7 +137,7 @@ func (s *Store) Snapshot(view, id string, now int64, demo bool) (Snapshot, error
 		case "mood":
 			ids = []string{"btc"}
 		case "health":
-			ids = []string{"Universe", "Quotes", "Live quotes", "RTM market caps", "RTM coin candles", "Candles", "Derivatives", "Project profiles", "Bitcoin mood", "CoinDesk", "Cointelegraph"}
+			ids = []string{"Universe", "Quotes", "Live quotes", "RTM market caps", "RTM coin candles", "RTM volume profiles", "Candles", "Derivatives", "Project profiles", "Bitcoin mood", "CoinDesk", "Cointelegraph"}
 		case "quote":
 			ids = append([]string{}, assetIDs...)
 			found := false
@@ -206,6 +206,23 @@ func (s *Store) Snapshot(view, id string, now int64, demo bool) (Snapshot, error
 			return out, e
 		}
 		out.Rows = append(out.Rows, rows...)
+	}
+	if view == "performance" {
+		rows, err := readObservations(tx, "SELECT kind,id,at,value FROM observation WHERE kind='btc-expansion' AND id='all' AND at BETWEEN ? AND ?"+visibleDecision, now-7*Day, now, now)
+		if err != nil {
+			return out, err
+		}
+		groups, err := summarizeExpansion(tx, rows, now)
+		if err != nil {
+			return out, err
+		}
+		for _, group := range groups {
+			value, err := json.Marshal(group)
+			if err != nil {
+				return out, err
+			}
+			out.Rows = append(out.Rows, Observation{Kind: "btc-expansion-performance", ID: group.Version, At: now, Value: value})
+		}
 	}
 	if view == "coin" || view == "performance" {
 		for _, r := range out.Rows {

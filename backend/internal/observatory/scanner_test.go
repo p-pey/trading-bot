@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -22,6 +23,67 @@ func must(t *testing.T, e error) {
 		t.Fatal(e)
 	}
 }
+
+type candleRefreshMarket struct {
+	FixtureMarket
+	staleBTC bool
+	calls    map[string]int
+}
+
+func (m *candleRefreshMarket) Bars(ctx context.Context, asset Asset, limit int) ([]Bar, error) {
+	m.calls[asset.ID]++
+	bars, err := m.FixtureMarket.Bars(ctx, asset, limit)
+	if asset.ID == "BTC" && m.staleBTC {
+		bars = bars[:len(bars)-1]
+	}
+	return bars, err
+}
+
+func TestCandlesRetryStaleBenchmarkWithoutRevisingDecision(t *testing.T) {
+	s := testStore(t)
+	hour := int64(500_000 * Hour)
+	cutoff := hour + DecisionDelay
+	now := hour + Minute
+	market := &candleRefreshMarket{
+		FixtureMarket: FixtureMarket{Now: func() int64 { return now }},
+		staleBTC:      true,
+		calls:         map[string]int{},
+	}
+	scanner := NewScanner(s, market)
+	scanner.now = market.Now
+	ctx := context.Background()
+	must(t, scanner.Universe(ctx))
+	for i := 0; i < 2; i++ {
+		if e := scanner.Candles(ctx, hour, 0); e == nil || !strings.Contains(e.Error(), "BTC candles: missing hourly candle") {
+			t.Fatalf("expected stale benchmark error, got %v", e)
+		}
+		now += Minute
+	}
+	if market.calls["BTC"] != 2 || market.calls["ETH"] != 1 {
+		t.Fatalf("unexpected provider calls during retries: %v", market.calls)
+	}
+	btc, err := Latest[[]Bar](s.DB, "bars", "BTC", now)
+	must(t, err)
+	if btc != nil {
+		t.Fatal("stale BTC candles were stored for the current hour")
+	}
+	must(t, scanner.Decide(cutoff, hour, cutoff))
+	now = cutoff + Minute
+	market.staleBTC = false
+	must(t, scanner.Candles(ctx, hour, 0))
+	rally, err := Latest[*RallyStats](s.DB, "btc-rallies", "ETH", now)
+	must(t, err)
+	if rally == nil || rally.At != now || rally.Value == nil || rally.Value.AsOf != hour {
+		t.Fatalf("expected recovered BTC-aligned rally history, got %+v", rally)
+	}
+	must(t, scanner.Decide(cutoff, hour, now))
+	expansion, err := Latest[ExpansionRun](s.DB, "btc-expansion", "all", now)
+	must(t, err)
+	if expansion == nil || expansion.Value.Bitcoin != nil || expansion.Value.Issued != cutoff {
+		t.Fatalf("after-cutoff candles changed the issued expansion decision: %+v", expansion)
+	}
+}
+
 func TestDecisionIsAtomicImmutableAndUsesCutoff(t *testing.T) {
 	s := testStore(t)
 	now := int64(1800000000000)

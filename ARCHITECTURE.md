@@ -40,7 +40,7 @@ Go package-local `_test.go` files follow Go's discovery conventions. The scanner
 
 Keep domain rules independent of infrastructure. Pass observations and timestamps explicitly. The scanner receives a repository and a market adapter through its constructor. The entry point selects the public or explicit fixture adapter. React components receive props; feature loaders own read orchestration. Frontend endpoint access is centralized. No runtime service locator or container is used.
 
-The read API uses a versioned snapshot contract tailored by view. The frontend performs display transformations, while Go computes quote-based outcomes and four-hour price estimates within a consistent database snapshot. Price estimates use only the evidence frozen in the current hourly signal. See [docs/API.md](docs/API.md). Additional persisted business calculations should be added to Go, not duplicated in route components.
+The read API uses a versioned snapshot contract tailored by view. The frontend performs display transformations, while Go computes quote-based outcomes, strategy-version summaries for BTC expansion, and four-hour price estimates within a consistent database snapshot. Price estimates use only the evidence frozen in the current hourly signal. See [docs/API.md](docs/API.md). Additional persisted business calculations should be added to Go, not duplicated in route components.
 
 ## Data lifecycle
 

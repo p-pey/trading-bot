@@ -23,11 +23,12 @@ type Config struct {
 	QuotePort string
 	WebPort   string
 	IndexDir  string
+	TradeDir  string
 	Demo      bool
 }
 
 func ConfigFromEnv() (Config, error) {
-	c := Config{DBPath: os.Getenv("SCANNER_DB"), APIPort: os.Getenv("API_PORT"), QuotePort: os.Getenv("QUOTE_PORT"), WebPort: os.Getenv("PORT"), IndexDir: os.Getenv("RTM_INDEX_DIR"), Demo: os.Getenv("SCANNER_DEMO") == "1"}
+	c := Config{DBPath: os.Getenv("SCANNER_DB"), APIPort: os.Getenv("API_PORT"), QuotePort: os.Getenv("QUOTE_PORT"), WebPort: os.Getenv("PORT"), IndexDir: os.Getenv("RTM_INDEX_DIR"), TradeDir: os.Getenv("RTM_TRADE_DIR"), Demo: os.Getenv("SCANNER_DEMO") == "1"}
 	if c.WebPort == "" {
 		c.WebPort = "3000"
 	}
@@ -118,7 +119,7 @@ func writeHealth(store *Store, name string, err error) error {
 	}
 	return Put(store.DB, "health", name, nowMillis(), v)
 }
-func runWorker(ctx context.Context, store *Store, scanner *Scanner, relay *QuoteRelay, owner string, demo bool, logger *slog.Logger) error {
+func runWorker(ctx context.Context, store *Store, scanner *Scanner, relay *QuoteRelay, owner string, demo bool, tradeDir string, logger *slog.Logger) error {
 	ctx, cancel := context.WithCancel(ctx)
 	jobs := &scheduler{jobs: map[string]*scheduledJob{}, store: store, logger: logger}
 	defer jobs.wg.Wait()
@@ -168,7 +169,6 @@ func runWorker(ctx context.Context, store *Store, scanner *Scanner, relay *Quote
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	lastPrune := time.Time{}
-	attemptedHour := int64(-1)
 	completedHour := int64(-1)
 	var candleState sync.Mutex
 	for {
@@ -197,6 +197,13 @@ func runWorker(ctx context.Context, store *Store, scanner *Scanner, relay *Quote
 			return e
 		}
 		if len(assets) > 0 {
+			if tradeDir != "" && !demo {
+				jobs.job(ctx, "RTM volume profiles", 30*time.Minute, 5*time.Minute, func(c context.Context) error {
+					c, stop := context.WithTimeout(c, 5*time.Minute)
+					defer stop()
+					return scanner.RtmVolumeProfiles(c, tradeDir)
+				})
+			}
 			jobs.job(ctx, "Quotes", 57*time.Second, time.Minute, scanner.Quotes)
 			jobs.job(ctx, "Derivatives", 5*time.Minute, time.Minute, scanner.Positions)
 			jobs.job(ctx, "Project profiles", 15*time.Minute, 6*time.Hour, scanner.Projects)
@@ -204,13 +211,12 @@ func runWorker(ctx context.Context, store *Store, scanner *Scanner, relay *Quote
 				jobs.job(ctx, "RTM coin candles", 10*time.Minute, 5*time.Minute, func(c context.Context) error { return scanner.CoinPrices(c, hour+55*Minute) })
 			}
 			candleState.Lock()
-			needsCandles := completedHour != hour && (attemptedHour != hour || now < hour+DecisionDelay)
+			needsCandles := completedHour != hour
 			candleState.Unlock()
 			if needsCandles {
 				jobs.job(ctx, "Candles", time.Minute, time.Minute, func(c context.Context) error {
-					candleState.Lock()
-					attemptedHour = hour
-					candleState.Unlock()
+					c, stop := context.WithDeadline(c, time.UnixMilli(hour+Hour))
+					defer stop()
 					pace := time.Second
 					if demo {
 						pace = 0
@@ -299,7 +305,7 @@ func Run(ctx context.Context, c Config, logger *slog.Logger) error {
 		}()
 	}
 	wg.Add(1)
-	go func() { defer wg.Done(); failures <- runWorker(ctx, store, scanner, relay, owner, c.Demo, logger) }()
+	go func() { defer wg.Done(); failures <- runWorker(ctx, store, scanner, relay, owner, c.Demo, c.TradeDir, logger) }()
 	if !c.Demo {
 		wg.Add(1)
 		go func() {

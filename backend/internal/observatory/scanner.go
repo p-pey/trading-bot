@@ -221,34 +221,46 @@ func (s *Scanner) Candles(ctx context.Context, hour int64, pace time.Duration) e
 	sort.SliceStable(assets, func(i, j int) bool { return assets[i].ID == "BTC" && assets[j].ID != "BTC" })
 	var failures []error
 	for _, a := range assets {
-		if s.now() >= hour+Hour {
-			break
+		now := s.now()
+		if now >= hour+Hour {
+			return errors.Join(append(failures, errors.New("hour ended before candle refresh completed"))...)
 		}
-		old, e := Latest[[]Bar](s.repo.Reader(), "bars", a.ID, s.now())
+		old, e := Latest[[]Bar](s.repo.Reader(), "bars", a.ID, now)
 		if e != nil {
 			return e
 		}
-		rangeAt, e := Latest[PriceRanges](s.repo.Reader(), "price-ranges", a.ID, s.now())
+		rangeAt, e := Latest[PriceRanges](s.repo.Reader(), "price-ranges", a.ID, now)
 		if e != nil {
 			return e
 		}
-		rallyAt, e := Latest[*RallyStats](s.repo.Reader(), "btc-rallies", a.ID, s.now())
+		rallyAt, e := Latest[*RallyStats](s.repo.Reader(), "btc-rallies", a.ID, now)
 		if e != nil {
 			return e
 		}
 		benchmarkReady := len(s.bitcoin) > 0 && s.bitcoin[len(s.bitcoin)-1].T+Hour == hour
-		rallyReady := a.ID == "BTC" && benchmarkReady || a.ID != "BTC" && rallyAt != nil && old != nil && rallyAt.At == old.At
-		if old != nil && old.At >= hour && len(old.Value) > 0 && old.Value[len(old.Value)-1].T == hour-Hour && rangeAt != nil && rangeAt.At == old.At && rallyReady {
-			continue
+		if old != nil && old.At >= hour && len(old.Value) > 0 && old.Value[len(old.Value)-1].T == hour-Hour && rangeAt != nil && rangeAt.At == old.At {
+			if a.ID == "BTC" && benchmarkReady {
+				continue
+			}
+			if a.ID != "BTC" && (!benchmarkReady || rallyAt != nil && rallyAt.At == old.At) {
+				continue
+			}
 		}
 		bars, e := s.market.Bars(ctx, a, 720)
 		if e != nil {
+			if ctx.Err() != nil {
+				return errors.Join(append(failures, ctx.Err())...)
+			}
 			failures = append(failures, fmt.Errorf("%s candles: %w", a.ID, e))
 			continue
 		}
-		now := s.now()
+		now = s.now()
 		if now >= hour+Hour {
-			break
+			return errors.Join(append(failures, errors.New("hour ended before candle refresh completed"))...)
+		}
+		if len(bars) == 0 || bars[len(bars)-1].T != hour-Hour {
+			failures = append(failures, fmt.Errorf("%s candles: missing hourly candle closed at %s", a.ID, time.UnixMilli(hour).UTC().Format(time.RFC3339)))
+			continue
 		}
 		if a.ID == "BTC" {
 			s.bitcoin = bars
@@ -348,7 +360,12 @@ func (s *Scanner) Decide(cutoff, hour, issued int64) error {
 		if e != nil {
 			return e
 		}
-		expansion := ExpansionRun{"1.0", cutoff, issued, cutoff + Hour, Expansion(btcBars, hour), map[string]ExpansionSignal{}}
+		btcQuote, e := Latest[Quote](q, "quote", "BTC", cutoff)
+		if e != nil {
+			return e
+		}
+		benchmark := expansionMarket{bars: btcBars, quote: btcQuote}
+		expansion := ExpansionRun{expansionVersion, cutoff, issued, cutoff + Hour, Expansion(btcBars, hour), map[string]ExpansionSignal{}}
 		for _, a := range assets {
 			position, e := Latest[Position](q, "position", a.ID, cutoff)
 			if e != nil {
@@ -380,7 +397,8 @@ func (s *Scanner) Decide(cutoff, hour, issued int64) error {
 				if e != nil {
 					return e
 				}
-				expansion.Signals[a.ID] = ExpansionFor(a, stats, expansion.Bitcoin, quote, hour, cutoff)
+				coin := expansionMarket{bars: bars, quote: quote}
+				expansion.Signals[a.ID] = ExpansionFor(a, stats, expansion.Bitcoin, coin, benchmark, hour, cutoff)
 			}
 		}
 		if e = Put(q, "btc-expansion", "all", cutoff, expansion); e != nil {

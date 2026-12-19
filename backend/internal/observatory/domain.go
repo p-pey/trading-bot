@@ -101,6 +101,24 @@ func Spread(q Quote) *float64 {
 	}
 	return ptr(200 * (q.Ask - q.Bid) / (q.Ask + q.Bid))
 }
+func freshSpread(q *Timed[Quote], at int64) *float64 {
+	if q == nil || q.At > at || at-q.At >= 3*Minute {
+		return nil
+	}
+	return Spread(q.Value)
+}
+
+func pairedMidRatio(coin, btc *Timed[Quote], at int64) *float64 {
+	if freshSpread(coin, at) == nil || freshSpread(btc, at) == nil || coin.At != btc.At {
+		return nil
+	}
+	ratio := (coin.Value.Bid + coin.Value.Ask) / (btc.Value.Bid + btc.Value.Ask)
+	if !positive(ratio) {
+		return nil
+	}
+	return &ratio
+}
+
 func ATR(b []Bar) *float64 {
 	if len(b) < 15 {
 		return nil
