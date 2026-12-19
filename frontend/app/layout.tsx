@@ -1,3 +1,5 @@
+import { GeistMono } from 'geist/font/mono';
+import { GeistSans } from 'geist/font/sans';
 import { cookies } from 'next/headers';
 import { read } from '../src/api/read-model';
 import { AppCardEnvironment } from '../src/app-card-environment';
@@ -28,7 +30,7 @@ export default async function Layout({ children }: { children: React.ReactNode; 
     }, '');
 
   return (
-    <html lang="en" data-theme={theme}>
+    <html lang="en" data-theme={theme} className={`${GeistSans.variable} ${GeistMono.variable}`}>
       <body>
         <Shell
           demo={demo}

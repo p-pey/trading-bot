@@ -28,11 +28,11 @@
   --topbar-height: 64px;
   --sidebar-gap: 10px;
   --content-offset: calc(var(--topbar-height) + 18px);
-  --mono: 'Geist Mono', 'SFMono-Regular', Consolas, monospace;
+  --mono: var(--font-geist-mono), 'SFMono-Regular', Consolas, monospace;
   --ease: cubic-bezier(0.2, 0.75, 0.2, 1);
   --control-transition: 300ms var(--ease);
   font-family:
-    Geist,
+    var(--font-geist-sans),
     'Segoe UI',
     -apple-system,
     BlinkMacSystemFont,
