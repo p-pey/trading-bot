@@ -69,24 +69,48 @@ The exporter requires 250 dates with non-overlapping outcome windows. Each chron
 
 Set `RTM_RETEST_MODEL` to the artifact's absolute path before starting Next.js. The server checks its version and dimensions, requires the same Kraken pair and feature coverage, and uses closed candles after the test period. The dashboard shows an unavailable state until those conditions are met.
 
-## Market-confluence learning design
+## Trained market-confluence model
 
-Use a temporal model to rank supported scenarios once enough aligned history has been recorded. The structural rules remain the way the dashboard identifies and explains bases.
+The rules remain the source of RTM zones and invalidation. A causal temporal convolutional network estimates two outcomes for an automatically detected three-index scenario: whether all three zones are reached within seven days (with arrivals no more than two days apart), and whether the coin’s own base is touched conditional on aligned index arrivals. The displayed joint probability is the product of those two calibrated estimates. The coin target estimate is withheld when no eligible coin base exists.
 
-- **Inputs.** A 60-day sequence of returns and distances to active bases, normalised by trailing volatility. Encode BTC, ETH and the remaining market as separate components derived from the nested indices. Include the coin’s relative return, daily range, base age, retests and side. Preserve data availability with a mask and keep every feature timestamped at the decision cutoff.
-- **Model.** A small causal temporal convolutional network with dilation 1, 2 and 4, followed by separate output heads. Predict whether the three zones align within seven days, whether the coin reaches its base conditional on that alignment, and coin downside or upside quantiles during the alignment window. Train the conditional head only on examples with confirmed index alignment. Train a separate reaction head only after zone arrival is observed.
-- **Evaluation.** Split chronologically and group coins by market date. Purge overlapping seven-day label windows between splits. Start with at least 250 independent market windows and positive examples spanning more than one regime. Compare against the deterministic replay, a base-rate classifier and a linear volatility baseline. Evaluate probability calibration and Brier score, precision at a fixed alert rate, quantile coverage, and coverage when the model abstains. Record the source, feature version and date ranges with every model artifact.
-- **Promotion.** Enable a neural probability only after it improves on the baselines across held-out periods and meets calibration and coverage gates. Use a held-out calibration split. Return unavailable when the exact series, asset history, regime or calibrated evidence is missing. Multiple coins from the same market date do not multiply the effective market sample.
+Features are frozen at the decision cutoff: a 60-day sequence containing volatility-normalized 1-day, 7-day and 30-day returns for BTC, ETH, the remainder of the market, TOTAL, and the selected coin; BTC/ETH shares; and a missing-coin mask. Static features describe each index/coin zone’s distance, width, age, strength, touches, pattern and scenario side. Any coin observations after the cutoff are ignored. Coin exports and index exports must use matching closed UTC dates.
 
-The dashboard currently runs the market-confluence base detector and replay. Its neural estimates are a future extension of the replay.
+The offline trainer uses a compact causal TCN (dilations 1, 2, 4 and 8) and compares it with both a training base-rate predictor and a regularized linear model. Dates—not the two demand/supply scenarios—are the independent groups. Chronological train, validation, calibration and test periods are separated; seven-day label windows are purged at boundaries. Artifact export is deliberately strict: at least 250 eligible non-overlapping dates, both outcomes in each split, at least eight distinct outcome dates per class and split, lower held-out Brier scores than both baselines for alignment, conditional coin touch and their joint outcome, calibration error no greater than 0.15, and stability checks across held-out periods. A model that fails any gate is not promoted. Historical replay remains visible even when no neural model passes.
 
-Run the offline data preparation command from the repository root. It opens the local scanner database read-only and defaults to XRP. Pass the export folder to compare the exact TradingView indices with the cached Kraken candles.
+### Train locally
+
+Use exact daily TradingView exports named `TOTAL.csv`, `TOTAL2.csv` and `TOTAL3.csv`, plus the matching Kraken daily candles from the scanner cache or a Kraken 1440-minute OHLCVT archive. Supply the Kraken pair so the artifact cannot be applied to a different market. A TradingView coin CSV can be used for research reports but is blocked for model export because inference uses Kraken candles. The exporter opens the scanner database read-only; training and inference run on the local machine. Generated examples and weights stay under the ignored `data/` directory.
 
 ```sh
-npm run rtm:training -- --coin XRP --indices /path/to/exports
+# Install PyTorch in the Python environment used for this local training run.
+python3 -m pip install torch
+
+npm run rtm:training -- --coin XRP --pair XXRPZUSD \
+  --indices /path/to/tradingview-exports \
+  --kraken-csv /path/to/XRPUSD_1440.csv \
+  --output data/rtm-xrp-confluence-examples.json
+
+npm run rtm:train-confluence -- data/rtm-xrp-confluence-examples.json \
+  --output data/rtm-xrp-confluence-model.json
 ```
 
-The report gives the longest run of consecutive common dates and the number of complete windows. One window needs 68 daily closes, including the cutoff close, 60 prior days, and seven outcome days. The report then counts windows with eligible RTM bases and labeled outcomes. Both sides of the same cutoff stay together. The chronological train, validation, and test groups share no outcome days. A window with missing coin history can still label market alignment. If the cached coin candles cover too short a period, pass a daily USD export for the matching Kraken pair with `--coin-csv /path/to/XRPUSD.csv`. Add `--output data/rtm-training-xrp.json` to save the examples when the source and sample checks pass. Run `npm run rtm:training -- --help` for all options.
+Review the JSON report before training. It reports the exact date coverage, eligible zones, alignment labels, coin-target labels, and split blockers. `--output` refuses to overwrite existing files and produces no dataset if the source or sample checks fail. The trainer likewise produces no model artifact when out-of-sample checks fail. Set `RTM_CONFLUENCE_MODEL` to the absolute path of a promoted artifact before starting Next.js. Inference only uses subsequent closed dates, the same coin/pair and exact TradingView series; manually entered zones do not receive model probabilities.
+
+The repository contains no local scanner database or historical CSV exports, and no trained weights are checked in. Therefore, it cannot truthfully report a trained result until the operator supplies local historical data and runs these commands.
+
+## Cross-chart explanation and local LM Studio
+
+The RTM page overlays TOTAL, TOTAL2, TOTAL3 and the selected coin on common closed UTC dates, indexed to 100 at the start of the selected 30/90/180-day window. A companion table compares 1-day, 1-week, 1-month and 3-month percentage moves. This deliberately compares returns rather than raw values: a coin price and aggregate market capitalization are different units. The page also provides a deterministic, rule-based explanation of the current zones and historical replay.
+
+For optional local-language analysis, start LM Studio’s OpenAI-compatible server and load a model, then configure:
+
+```sh
+LM_STUDIO_BASE_URL=http://127.0.0.1:1234/v1
+# Optional; without it, the first model returned by /v1/models is used.
+LM_STUDIO_MODEL=your-loaded-model-id
+```
+
+The `Explain with LM Studio` action recomputes the current RTM evidence on the Next.js server and sends a compact, structured snapshot only to a loopback URL. The route rejects non-local hosts; it has no cloud fallback and does not send the historical CSV or database. LM Studio provides prose only: it cannot modify model probabilities, create alerts, write data, or place trades. The deterministic reading remains available if LM Studio is stopped. Treat local-model prose as potentially mistaken and verify the structured figures.
 
 ## WebAssembly
 

@@ -48,3 +48,9 @@ The separate quote listener defaults to port `3001`. Frames retain the frontend 
 ```
 
 Status is `connecting`, `live`, or `offline`. Quote timestamps are observation times, not frame times. Disconnects clear the active quote cache; older updates cannot replace newer quotes. Slow clients have bounded write time. Browser origins must match the configured localhost/127.0.0.1 web port. Client data messages close the connection with policy code `1008`. The browser retains its direct Kraken fallback and saved-quote freshness rules.
+
+## Next.js local RTM explanation
+
+`POST /api/rtm/explain` is a same-origin Next.js route, separate from the Go API. Its JSON body contains only the selected coin, side, optional three index targets and optional coin base. The server re-reads the current local snapshot, constructs the structured RTM evidence and sends it to `LM_STUDIO_BASE_URL` (default `http://127.0.0.1:1234/v1`). The configured host must be loopback (`localhost`, `127.0.0.1` or `::1`); remote model hosts are rejected. `LM_STUDIO_MODEL` is optional and otherwise the route selects the first loaded model from `/v1/models`.
+
+A successful response is `{ "explanation": "...", "model": "...", "localOnly": true }`. The route has no cloud fallback, no write capability and no connection to account or order APIs. LM Studio generates prose only; deterministic RTM evidence remains visible when it is offline. A generated explanation is untrusted model output and must not be treated as a trading instruction.

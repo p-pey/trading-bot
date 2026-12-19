@@ -14,7 +14,7 @@ Default loopback listeners:
 
 Next.js reads Go over HTTP. It never opens SQLite. Server loaders in `frontend/src/features/<feature>/load.ts` prepare display models through `frontend/src/api`; route components render those models. RTM scenario selection, zone detection, and historical scenario replay remain pure, request-specific Next.js calculations, including the existing WebAssembly kernel. Persistent scoring and collection run in Go. The browser's direct Kraken fallback is retained.
 
-The daily coin RTM model trains offline from exported Kraken candles and optional trade profiles. Next.js runs inference with a validated artifact configured through `RTM_RETEST_MODEL`. The app needs neither the training runtime nor access to the exported dataset.
+The daily coin RTM retest model and the three-index market-confluence model train offline from operator-supplied historical exports. Next.js runs inference only from promoted artifacts (`RTM_RETEST_MODEL` and `RTM_CONFLUENCE_MODEL`) and closed data beyond each artifact’s held-out test period. The RTM comparison chart and request-specific scenario analysis stay in Next.js. Its optional explanation route sends compact evidence only to a loopback LM Studio server; it has no cloud fallback and cannot modify scores or issue trades. The app needs neither PyTorch nor the exported datasets at runtime.
 
 ## Repository map
 

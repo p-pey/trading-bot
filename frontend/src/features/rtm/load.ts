@@ -8,6 +8,7 @@ import {
   marketIndexSeries,
   nextBases,
   replayConfluence,
+  type Base,
   type RtmSide,
   type Zone
 } from '../../rtm';
@@ -20,6 +21,10 @@ import {
 } from '../../rtm-types';
 import { scenarioBand } from './scenario-band';
 import { detectCoinBases, nearestCoinBase, rankCoinBases } from './coin-bases';
+import { buildRtmComparison } from './comparison';
+import { confluenceInput } from './confluence-data';
+import { loadConfluenceModel } from './load-confluence-model';
+import { predictConfluence, type ConfluenceTestMetrics } from './confluence-model';
 import { loadRetestModel } from './load-retest-model';
 import { retestInput } from './retest-data';
 import { predictRetest } from './retest-model';
@@ -96,6 +101,56 @@ export async function loadRtm(query: Record<string, string | string[] | undefine
   const nearest = closed ? nearestCoinBase(ranked, closed.close) : undefined;
   const model = closed && now - closed.at < 2 * DAY && !data?.demo && !manualCoin && !badCoinPrice && !unknownCoin
     ? await loadRetestModel() : undefined;
+  let confluence: {
+    cutoff: number;
+    testDates: number;
+    hasCoinBase: boolean;
+    testMetrics: ConfluenceTestMetrics;
+    prediction: NonNullable<ReturnType<typeof predictConfluence>>;
+  } | undefined;
+  const latestMarketClose = caps?.daily.at(-1);
+  const confluenceModel = latestMarketClose && now - latestMarketClose.at < 2 * DAY &&
+    caps?.source === 'TradingView CSV' && data?.chosen && !data.demo && !manual && !manualCoin &&
+    !badCoinPrice && !unknownCoin
+    ? await loadConfluenceModel() : undefined;
+  if (latestMarketClose && confluenceModel && data?.chosen && caps?.source === 'TradingView CSV' &&
+    confluenceModel.coin === data.chosen.id && confluenceModel.pair === data.chosen.pair &&
+    latestMarketClose.at > confluenceModel.testThrough) {
+    const marketHistory = caps.daily.filter(({ at }) => at <= latestMarketClose.at).slice(-61);
+    const zones = {} as Record<IndexId, Base>;
+    let haveMarketZones = true;
+    for (const id of indexIds) {
+      const bases = detectBases(marketIndexSeries(caps.daily, id), latestMarketClose.at);
+      const zone = nextBases(bases, latestMarketClose[id], side)
+        .find((base) => basePosition(base, latestMarketClose[id], side) === 'Approaching');
+      if (!zone) {
+        haveMarketZones = false;
+        break;
+      }
+      zones[id] = zone;
+    }
+    if (haveMarketZones) {
+      const closedCoin = prices.filter(({ at }) => at <= latestMarketClose.at).at(-1);
+      const coinBases = closedCoin?.at === latestMarketClose.at
+        ? detectBases(prices, latestMarketClose.at)
+        : [];
+      const coinBase = closedCoin?.at === latestMarketClose.at
+        ? nextBases(coinBases, closedCoin.close, side)
+          .find((base) => basePosition(base, closedCoin.close, side) === 'Approaching')
+        : undefined;
+      const input = confluenceInput(marketHistory, prices, side, zones, coinBase);
+      const prediction = input && predictConfluence(confluenceModel, input);
+      if (prediction) {
+        confluence = {
+          cutoff: latestMarketClose.at,
+          testDates: confluenceModel.testDates,
+          hasCoinBase: Boolean(coinBase),
+          testMetrics: confluenceModel.testMetrics,
+          prediction,
+        };
+      }
+    }
+  }
   let neural;
   if (closed && model && model.coin === data?.chosen?.id && model.pair === data.chosen.pair && closed.at > model.testThrough) {
     const modelBases = model.withProfile ? structured.filter((base) => profileHistory?.has(base.confirmed)) : structured;
@@ -141,5 +196,6 @@ export async function loadRtm(query: Record<string, string | string[] | undefine
   const scenarioBands = bands.filter((band) => band !== undefined);
   const fresh =
     caps && now - caps.current.at <= (caps.source === 'TradingView CSV' ? 2 * DAY : 45 * MIN);
-  return { side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices, coinPrice, demand, supply, weeklyDemand, weeklySupply, coinZone, coinZoneSource, nearest, rankedBase, profile, neural, rows, targetZones, path, scenarioBands, fresh };
+  const comparison = buildRtmComparison(caps, prices);
+  return { side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices, coinPrice, demand, supply, weeklyDemand, weeklySupply, coinZone, coinZoneSource, nearest, rankedBase, profile, neural, confluence, comparison, rows, targetZones, path, scenarioBands, fresh };
 }
