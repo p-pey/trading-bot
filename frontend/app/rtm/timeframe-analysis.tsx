@@ -110,7 +110,7 @@ export function TimeframeAnalysis({
   const coinName = coin ?? 'Coin';
   const width = 900;
   const height = 260;
-  const chart = active ? chartPoints(active, width, height) : undefined;
+  const chart = active?.count ? chartPoints(active, width, height) : undefined;
   const activeLatest = active?.latest;
   const dailyFresh = dailyUpdatedAt !== undefined && now - dailyUpdatedAt <= 36 * 60 * 60_000;
   const hourlyFresh = hourlyUpdatedAt !== undefined && now - hourlyUpdatedAt <= 2 * 60 * 60_000;
