@@ -209,8 +209,115 @@ func (s *Scanner) CoinPrices(ctx context.Context, deadline int64) error {
 			}
 		}
 	}
+	if err := s.RTMHistory(ctx, deadline); err != nil {
+		failures = append(failures, err)
+	}
 	return errors.Join(failures...)
 }
+
+// RTMHistory backfills one Coinbase daily page per coin on each scheduled scan.
+// The current 300-day window is refreshed only when a new daily candle closes;
+// older pages are walked gradually so the free public endpoint is not hammered.
+func (s *Scanner) RTMHistory(ctx context.Context, deadline int64) error {
+	provider, ok := s.market.(HistoricalDailyProvider)
+	if !ok {
+		return nil
+	}
+	assets, err := s.Assets(s.now())
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, asset := range assets {
+		now := s.now()
+		if now >= deadline {
+			return errors.Join(failures...)
+		}
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(failures, err)...)
+		}
+		old, err := Latest[RTMPriceHistory](s.repo.Reader(), "rtm-history", asset.ID, now)
+		if err != nil {
+			return err
+		}
+		history := RTMPriceHistory{Source: "Coinbase Exchange", Status: "pending", Daily: []DailyPrice{}}
+		if old != nil {
+			history = old.Value
+			if history.Daily == nil {
+				history.Daily = []DailyPrice{}
+			}
+		}
+		if history.Status == "unsupported" && now-history.UpdatedAt < 24*Hour {
+			continue
+		}
+		currentDue := history.DailyCheckedAt == 0 || history.DailyCheckedAt < now/Day*Day
+		backfillDue := !history.DailyComplete && history.DailyNextBefore > 0 &&
+			(history.DailyBackfilledAt == 0 || now-history.DailyBackfilledAt >= 10*Minute)
+		if !currentDue && !backfillDue {
+			continue
+		}
+
+		cursor := history.DailyNextBefore
+		if currentDue {
+			cursor = 0
+		}
+		page, err := provider.HistoricalDailyPage(ctx, asset, cursor)
+		if err != nil {
+			if ctx.Err() != nil {
+				return errors.Join(append(failures, fmt.Errorf("%s RTM history: %w", asset.ID, ctx.Err()))...)
+			}
+			failures = append(failures, fmt.Errorf("%s RTM history: %w", asset.ID, err))
+			continue
+		}
+		history.Source = page.Source
+		if page.Product != "" {
+			history.Product = page.Product
+		}
+		history.UpdatedAt = s.now()
+		if page.Status == "unsupported" {
+			history.Status = "unsupported"
+			history.DailyCheckedAt = history.UpdatedAt
+			if err := s.replaceRTMHistory(asset.ID, history.UpdatedAt, history); err != nil {
+				return err
+			}
+			continue
+		}
+		if page.Status != "available" {
+			failures = append(failures, fmt.Errorf("%s RTM history: invalid provider status %q", asset.ID, page.Status))
+			continue
+		}
+
+		history.Daily = mergeDailyPriceHistory(history.Daily, page.Candles)
+		if currentDue {
+			history.DailyCheckedAt = history.UpdatedAt
+			if history.DailyNextBefore == 0 {
+				history.DailyNextBefore = page.NextBefore
+			}
+		} else {
+			history.DailyBackfilledAt = history.UpdatedAt
+			history.DailyNextBefore = page.NextBefore
+			if page.Start <= CoinbaseDailyHistoryStart(history.UpdatedAt) {
+				history.DailyComplete = true
+			}
+		}
+		if history.DailyComplete {
+			history.Status = "complete"
+		} else {
+			history.Status = "backfilling"
+		}
+		if err := s.replaceRTMHistory(asset.ID, history.UpdatedAt, history); err != nil {
+			return err
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (s *Scanner) replaceRTMHistory(id string, at int64, history RTMPriceHistory) error {
+	return s.repo.Transaction(func(q Queryer) error {
+		return Replace(q, "rtm-history", id, at, history)
+	})
+}
+
 func (s *Scanner) Candles(ctx context.Context, hour int64, pace time.Duration) error {
 	s.candleMu.Lock()
 	defer s.candleMu.Unlock()
@@ -229,6 +336,11 @@ func (s *Scanner) Candles(ctx context.Context, hour int64, pace time.Duration) e
 		if e != nil {
 			return e
 		}
+		hourlyHistory, e := Latest[[]Bar](s.repo.Reader(), "rtm-hourly", a.ID, now)
+		if e != nil {
+			return e
+		}
+		hourlyHistoryReady := hourlyHistory != nil && hourlyHistory.At >= hour && len(hourlyHistory.Value) > 0 && hourlyHistory.Value[len(hourlyHistory.Value)-1].T == hour-Hour
 		rangeAt, e := Latest[PriceRanges](s.repo.Reader(), "price-ranges", a.ID, now)
 		if e != nil {
 			return e
@@ -238,7 +350,7 @@ func (s *Scanner) Candles(ctx context.Context, hour int64, pace time.Duration) e
 			return e
 		}
 		benchmarkReady := len(s.bitcoin) > 0 && s.bitcoin[len(s.bitcoin)-1].T+Hour == hour
-		if old != nil && old.At >= hour && len(old.Value) > 0 && old.Value[len(old.Value)-1].T == hour-Hour && rangeAt != nil && rangeAt.At == old.At {
+		if hourlyHistoryReady && old != nil && old.At >= hour && len(old.Value) > 0 && old.Value[len(old.Value)-1].T == hour-Hour && rangeAt != nil && rangeAt.At == old.At {
 			if a.ID == "BTC" && benchmarkReady {
 				continue
 			}
@@ -271,6 +383,9 @@ func (s *Scanner) Candles(ctx context.Context, hour int64, pace time.Duration) e
 				recent = recent[len(recent)-100:]
 			}
 			if e := Put(q, "bars", a.ID, now, recent); e != nil {
+				return e
+			}
+			if e := Replace(q, "rtm-hourly", a.ID, now, bars); e != nil {
 				return e
 			}
 			if e := Put(q, "price-ranges", a.ID, now, Ranges(bars)); e != nil {

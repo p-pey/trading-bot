@@ -20,6 +20,16 @@ Kraken supplies closed daily OHLC candles for each coin, and the TradingView imp
 
 The coin panel also detects weekly bases from Kraken’s longer OHLC history. The automatic coin scenario uses a daily base when available and a weekly base otherwise. Historical replay always compares the coin’s daily candles with the matched index dates.
 
+## Five-timeframe price history
+
+The RTM page presents yearly, monthly, weekly, daily and hourly closes in one selector and a comparison table. When Coinbase lists a USD product whose base ticker exactly matches the tracked Kraken asset, the collector uses Coinbase’s public candles endpoint for daily history. It pages at most 300 days per request and gradually backfills up to a 12-year lookback; the product catalog is cached and requests are paced below the documented public limit. Coinbase requires no API key for this market-data endpoint, but its documentation warns that historical data can be incomplete and intervals with no trades are omitted. The collector leaves those gaps visible. Unsupported products and missing history are labeled rather than synthesized. If a product is unsupported before any backfill, the page uses only Kraken candles actually collected, or displays no price history if none exist; a cached Coinbase series remains visible with a no-longer-refreshing label if a product is later delisted. See [Coinbase candles](https://docs.cdp.coinbase.com/exchange/reference/exchangerestapi_getproductcandles) and [Coinbase REST rate limits](https://docs.cdp.coinbase.com/exchange/rest-api/rate-limits).
+
+Monthly, yearly and (when Coinbase history is available) weekly OHLC are aggregated from the observed daily candles using UTC calendar boundaries. Current partial weeks, months and years are distinguished from older partial observed coverage; skipped calendar periods are counted rather than filled. If Coinbase has no matching product, the page falls back only to Kraken daily and weekly series actually collected; if none are available, it reports no price history. Kraken’s OHLC endpoint itself returns only the latest 720 committed candles regardless of `since`, so the exact available span depends on interval: roughly 30 days hourly, two years daily or thirteen years weekly. See [Kraken OHLC limits](https://docs.kraken.com/api/docs/rest-api/get-ohlc-data).
+
+The hourly chart exposes the 720 closed Kraken candles already collected for scoring. The displayed current quote also remains a Kraken quote. Consequently, the long daily/monthly/yearly series may be from Coinbase while the hourly series and current quote are from Kraken; each view shows its source and last observation. The existing deterministic RTM zone detector continues to use Kraken daily/weekly prices. The TOTAL/TOTAL2/TOTAL3 chart compares percentage returns only on common closed dates, which avoids treating a coin’s USD price as directly comparable to a market-cap level.
+
+The multi-timeframe read is descriptive (previous-close return, recent range and a trailing mean), not a forecast. It uses no new AI or deep-learning model and makes no predictive-performance claim.
+
 ## Finding an RTM base
 
 The initial rules translate four Read The Market formations into repeatable measurements.

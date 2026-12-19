@@ -42,6 +42,62 @@ export function readRtmCandles(value: unknown, cutoff: number): DailyPrice[] {
   return [...candles.values()].filter(({ at }) => !duplicates.has(at)).sort((a, b) => a.at - b.at);
 }
 
+export function readRtmHourlyCandles(value: unknown, cutoff: number): DailyPrice[] {
+  if (!Array.isArray(value)) return [];
+  const candles = new Map<number, DailyPrice>();
+  const duplicates = new Set<number>();
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue;
+    const { t, o, h, l, c, v } = raw as Record<string, unknown>;
+    if (!isPositive(t) || !Number.isSafeInteger(t) || t % HOUR || t + HOUR > cutoff || !isPositive(c)) continue;
+    if (h !== undefined && (!isPositive(h) || h < c)) continue;
+    if (l !== undefined && (!isPositive(l) || l > c)) continue;
+    if (o !== undefined && (!isPositive(o) || (h !== undefined && o > h) || (l !== undefined && o < l))) continue;
+    if (v !== undefined && (typeof v !== 'number' || !Number.isFinite(v) || v < 0)) continue;
+    const at = t + HOUR;
+    if (candles.has(at)) duplicates.add(at);
+    candles.set(at, {
+      at,
+      close: c,
+      open: o as number | undefined,
+      high: h as number | undefined,
+      low: l as number | undefined,
+      volume: v as number | undefined,
+    });
+  }
+  return [...candles.values()].filter(({ at }) => !duplicates.has(at)).sort((a, b) => a.at - b.at);
+}
+
+function isTimestampOrZero(value: unknown): value is number {
+  return value === 0 || (isPositive(value) && Number.isSafeInteger(value));
+}
+
+export function readRtmPriceHistory(value: unknown, cutoff: number): RtmPriceHistory | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const { source, product, status, updatedAt, dailyCheckedAt, dailyBackfilledAt, dailyNextBefore, dailyComplete } = raw;
+  if (
+    typeof source !== 'string' || !source.trim() || typeof status !== 'string' ||
+    !isPositive(updatedAt) || !Number.isSafeInteger(updatedAt) || updatedAt > cutoff ||
+    !isTimestampOrZero(dailyCheckedAt) || dailyCheckedAt > cutoff ||
+    !isTimestampOrZero(dailyBackfilledAt) || dailyBackfilledAt > cutoff ||
+    (dailyNextBefore !== undefined && (!isPositive(dailyNextBefore) || !Number.isSafeInteger(dailyNextBefore) || dailyNextBefore % DAY !== 0)) ||
+    typeof dailyComplete !== 'boolean' ||
+    (product !== undefined && typeof product !== 'string')
+  ) return undefined;
+  return {
+    source,
+    product: product as string | undefined,
+    status,
+    updatedAt,
+    dailyCheckedAt,
+    dailyBackfilledAt,
+    dailyNextBefore: dailyNextBefore as number | undefined,
+    dailyComplete,
+    daily: readRtmCandles(raw.daily, cutoff),
+  };
+}
+
 export function readRtmProfiles(value: unknown, pair: string, cutoff: number) {
   const profiles = new Map<number, RtmVolumeProfile>();
   if (!value || typeof value !== 'object') return profiles;
@@ -136,5 +192,6 @@ export function readPriceForecast(value: unknown): PriceForecast | undefined {
   ) return undefined;
   return forecast;
 }
-import { DAY, type DailyPrice, type RtmVolumeProfile } from '../rtm-types.ts';
+import { HOUR } from '../domain.ts';
+import { DAY, type DailyPrice, type RtmPriceHistory, type RtmVolumeProfile } from '../rtm-types.ts';
 

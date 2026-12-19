@@ -15,12 +15,25 @@ const labels: Record<Exclude<ComparisonSeriesId, 'coin'>, string> = {
   TOTAL2: 'Crypto excluding Bitcoin',
   TOTAL3: 'Crypto excluding Bitcoin and Ethereum',
 };
-const windows: Record<ComparisonWindow, string> = { 30: '30D', 90: '90D', 180: '180D' };
+const windows: Record<ComparisonWindow, string> = {
+  30: '30D',
+  90: '90D',
+  180: '180D',
+  365: '1Y',
+  730: '2Y',
+  1825: '5Y',
+  3650: '10Y',
+};
 const returnNames: Record<RtmComparisonChange['days'], string> = {
   1: '1 day',
   7: '1 week',
   30: '1 month',
   90: '3 months',
+  180: '6 months',
+  365: '1 year',
+  730: '2 years',
+  1825: '5 years',
+  3650: '10 years',
 };
 
 function linePath(values: number[], width: number, height: number, min: number, max: number) {

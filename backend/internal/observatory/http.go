@@ -65,7 +65,7 @@ func (s *Store) Snapshot(view, id string, now int64, demo bool) (Snapshot, error
 	case "performance":
 		history = []string{"signal"}
 	case "rtm":
-		kinds = append(kinds, "quote", "rtm-daily", "rtm-weekly", "rtm-caps", "rtm-volume-profile", "decision-gap")
+		kinds = append(kinds, "quote", "rtm-daily", "rtm-weekly", "rtm-hourly", "rtm-history", "rtm-caps", "rtm-volume-profile", "decision-gap")
 	default:
 		return out, fmt.Errorf("unknown view %q", view)
 	}
