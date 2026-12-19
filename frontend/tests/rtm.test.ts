@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { firstRetest, type CoinBase } from '../src/features/rtm/coin-bases.ts';
 import { buildRtmComparison } from '../src/features/rtm/comparison.ts';
+import { buildMarketComposition } from '../src/features/rtm/composition.ts';
 import {
   confluenceFeatureVersion,
   confluenceHistoryDays,
@@ -265,6 +266,19 @@ test('confluence splits keep both sides together and purge overlapping outcome w
   assert.ok(Math.max(...splits.train.map(({ labelEnd }) => labelEnd)) < splits.validation[0].cutoff);
   assert.ok(Math.max(...splits.validation.map(({ labelEnd }) => labelEnd)) < splits.calibration[0].cutoff);
   assert.ok(Math.max(...splits.calibration.map(({ labelEnd }) => labelEnd)) < splits.test[0].cutoff);
+});
+
+test('market composition separates nested TOTAL indexes into non-overlapping categories', () => {
+  const composition = buildMarketComposition({ TOTAL: 1500, TOTAL2: 800, TOTAL3: 500 });
+  assert.ok(composition);
+  assert.deepEqual(composition.slices.map(({ id, value }) => [id, value]), [
+    ['bitcoin', 700],
+    ['ethereum', 300],
+    ['other', 500],
+  ]);
+  assert.equal(composition.slices.reduce((sum, { share }) => sum + share, 0), 1);
+  assert.equal(buildMarketComposition({ TOTAL: 800, TOTAL2: 900, TOTAL3: 500 }), undefined);
+  assert.equal(buildMarketComposition({ TOTAL: 1500, TOTAL2: 800, TOTAL3: 900 }), undefined);
 });
 
 test('shared chart comparison uses matching closed dates and shows different horizons', () => {

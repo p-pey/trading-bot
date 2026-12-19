@@ -58,7 +58,7 @@ export function ScenarioRangeChart({ bands }: { bands: ScenarioBand[] }) {
         ))}
       </ul>
       <figcaption className="rtm-range-caption">
-        0% marks each reference value. Diamonds show zone midpoints or the historical median.
+        Each row uses its current level as 0%. Bands show the move to a selected zone; diamonds mark the zone midpoint or historical median.
       </figcaption>
     </figure>
   );
