@@ -25,6 +25,7 @@
     "typecheck": "npm run typecheck --workspace frontend",
     "lint": "npm run backend:lint && npm run typecheck",
     "probe": "node scripts/backend.mjs probe",
-    "rtm:training": "node scripts/rtm-training-data.mts"
+    "rtm:training": "node scripts/rtm-training-data.mts",
+    "rtm:train-confluence": "python3 scripts/rtm-confluence-train.py"
   }
 }

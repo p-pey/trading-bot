@@ -1,19 +1,31 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { firstRetest, type CoinBase } from '../src/features/rtm/coin-bases.ts';
+import { buildRtmComparison } from '../src/features/rtm/comparison.ts';
+import {
+  confluenceFeatureVersion,
+  confluenceHistoryDays,
+  confluenceSequenceFeatures,
+  confluenceZoneFeatures,
+  confluenceInput,
+  splitConfluenceWindows,
+} from '../src/features/rtm/confluence-data.ts';
+import { parseConfluenceModel, predictConfluence } from '../src/features/rtm/confluence-model.ts';
+import { localLmStudioBaseUrl } from '../src/features/rtm/lm-studio-config.ts';
 import { retestHorizon, summarizeRetestSplits } from '../src/features/rtm/retest-data.ts';
 import { prepareRtmExamples } from '../src/features/rtm/training-data.ts';
 import { FixtureMarket } from './reference/fixture.ts';
 import {
   basePosition,
   countTrainingEpisodes,
+  type Base,
   currentConfluence,
   detectBases,
   manualZone,
   replayConfluence,
 } from '../src/rtm.ts';
 import { parseCoinBossCaps, parseTradingViewDailyCsv } from './reference/rtm-data.ts';
-import { DAY, WEEK, type CapPoint, type DailyPrice } from '../src/rtm-types.ts';
+import { DAY, WEEK, indexIds, type CapPoint, type DailyPrice, type IndexId } from '../src/rtm-types.ts';
 import { intersectsZone, usesWasmZones } from '../src/rtm-wasm.ts';
 import { Scanner } from './reference/scanner.ts';
 import { Store } from './reference/storage.ts';
@@ -206,4 +218,131 @@ test('the worker can collect market-cap and coin histories through the existing 
   } finally {
     db.db.close();
   }
+});
+
+test('market-confluence features are cutoff-frozen and include all three nested index components', () => {
+  const history: CapPoint[] = Array.from({ length: confluenceHistoryDays + 1 }, (_, i) => ({
+    at: (i + 1) * DAY,
+    TOTAL: 1000 + i * 3,
+    TOTAL2: 600 + i * 2,
+    TOTAL3: 300 + i,
+  }));
+  const prices: DailyPrice[] = history.map(({ at }, i) => ({ at, close: 100 + i }));
+  const cutoff = history.at(-1)!.at;
+  const base = (price: number): Base => ({
+    low: price * 0.96,
+    high: price * 0.98,
+    side: 'demand',
+    pattern: 'DBR',
+    formed: cutoff - 10 * DAY,
+    confirmed: cutoff - 5 * DAY,
+    touches: 0,
+    strength: 2,
+  });
+  const bases = Object.fromEntries(indexIds.map((id) => [id, base(history.at(-1)![id])])) as Record<IndexId, Base>;
+  const coinBase = base(prices.at(-1)!.close);
+  const input = confluenceInput(history, prices, 'demand', bases, coinBase);
+  assert.ok(input);
+  assert.equal(input.sequence.length, confluenceHistoryDays);
+  assert.ok(input.sequence.every((row) => row.length === confluenceSequenceFeatures));
+  assert.equal(input.zones.length, confluenceZoneFeatures);
+  assert.ok(input.sequence.flat().every(Number.isFinite));
+  assert.ok(input.zones.every(Number.isFinite));
+
+  const futureChanged = confluenceInput(history, [...prices, { at: cutoff + DAY, close: 1_000_000 }], 'demand', bases, coinBase);
+  assert.deepEqual(futureChanged, input);
+});
+
+test('confluence splits keep both sides together and purge overlapping outcome windows', () => {
+  const windows = Array.from({ length: 250 }, (_, i) => {
+    const cutoff = (i + 1) * 8 * DAY;
+    return ['demand', 'supply'].map((side) => ({ cutoff, labelEnd: cutoff + 7 * DAY, side }));
+  }).flat();
+  const splits = splitConfluenceWindows(windows);
+  assert.deepEqual(Object.fromEntries(Object.entries(splits).map(([name, rows]) => [
+    name, new Set(rows.map(({ cutoff }) => cutoff)).size,
+  ])), { train: 150, validation: 37, calibration: 25, test: 38 });
+  assert.ok(Math.max(...splits.train.map(({ labelEnd }) => labelEnd)) < splits.validation[0].cutoff);
+  assert.ok(Math.max(...splits.validation.map(({ labelEnd }) => labelEnd)) < splits.calibration[0].cutoff);
+  assert.ok(Math.max(...splits.calibration.map(({ labelEnd }) => labelEnd)) < splits.test[0].cutoff);
+});
+
+test('shared chart comparison uses matching closed dates and shows different horizons', () => {
+  const daily: CapPoint[] = Array.from({ length: 91 }, (_, i) => ({
+    at: (i + 1) * DAY,
+    TOTAL: 1000 + i,
+    TOTAL2: 600 + 0.5 * i,
+    TOTAL3: 300 + 0.25 * i,
+  }));
+  const prices: DailyPrice[] = daily.map(({ at }, i) => ({ at, close: 10 + i * 0.1 }));
+  const caps = { source: 'TradingView CSV' as const, current: daily.at(-1)!, daily };
+  const comparison = buildRtmComparison(caps, prices);
+  assert.equal(comparison.points.length, 91);
+  assert.equal(comparison.changes[0].days, 1);
+  assert.ok(Math.abs(comparison.changes[0].series.TOTAL! - ((1090 / 1089 - 1) * 100)) < 1e-9);
+  assert.equal(comparison.changes[3].days, 90);
+
+  const missingDate = buildRtmComparison(caps, prices.filter(({ at }) => at !== 90 * DAY));
+  assert.equal(missingDate.points.length, 90);
+  assert.equal(missingDate.changes[0].series.TOTAL, null);
+});
+
+test('LM Studio configuration is strictly loopback-only', () => {
+  assert.equal(localLmStudioBaseUrl(), 'http://127.0.0.1:1234/v1');
+  assert.equal(localLmStudioBaseUrl('http://localhost:1234/v1/'), 'http://localhost:1234/v1');
+  assert.throws(() => localLmStudioBaseUrl('https://127.0.0.1:1234/v1'));
+  assert.throws(() => localLmStudioBaseUrl('http://example.com:1234/v1'));
+  assert.throws(() => localLmStudioBaseUrl('http://127.0.0.1:1234/v1?target=example.com'));
+});
+
+test('a promoted confluence artifact is dimension-checked and inference is calibrated', () => {
+  const convolution = (inputs: number) => ({
+    weights: Array.from({ length: 16 }, () => Array.from({ length: inputs }, () => [0, 0, 0])),
+    bias: Array(16).fill(0),
+  });
+  const dense = (inputs: number, outputs: number) => ({
+    weights: Array.from({ length: outputs }, () => Array(inputs).fill(0)),
+    bias: Array(outputs).fill(0),
+  });
+  const evaluation = (networkBrier: number) => Object.fromEntries(
+    ['alignment', 'coinTargetGivenAlignment', 'joint'].map((key) => [
+      key, { dates: 30, positiveDates: 12, negativeDates: 12, brier: networkBrier, calibrationError: 0.05 },
+    ]),
+  );
+  const evaluationSet = () => ({
+    baseRate: evaluation(0.3),
+    linear: evaluation(0.25),
+    network: evaluation(0.15),
+  });
+  const artifact = {
+    version: 1,
+    featureVersion: confluenceFeatureVersion,
+    coin: 'XRP',
+    pair: 'XXRPZUSD',
+    marketSource: 'TradingView CSV',
+    testDates: 30,
+    testThrough: 250 * DAY,
+    sequenceMean: Array(confluenceSequenceFeatures).fill(0),
+    sequenceScale: Array(confluenceSequenceFeatures).fill(1),
+    zoneMean: Array(confluenceZoneFeatures).fill(0),
+    zoneScale: Array(confluenceZoneFeatures).fill(1),
+    convolutions: [convolution(confluenceSequenceFeatures), convolution(16), convolution(16), convolution(16)],
+    hidden: dense(2 * 16 + confluenceZoneFeatures, 24),
+    heads: dense(24, 2),
+    calibrationBias: [0, 0],
+    testMetrics: { ...evaluationSet(), periods: [evaluationSet(), evaluationSet()] },
+  };
+  const model = parseConfluenceModel(artifact);
+  assert.ok(model);
+  const result = predictConfluence(model, {
+    sequence: Array.from({ length: confluenceHistoryDays }, () => Array(confluenceSequenceFeatures).fill(0)),
+    zones: Array(confluenceZoneFeatures).fill(0),
+  });
+  assert.deepEqual(result, { alignment: 0.5, coinTargetGivenAlignment: 0.5, joint: 0.25 });
+  assert.equal(parseConfluenceModel({ ...artifact, marketSource: 'CoinBoss proxy' }), undefined);
+  assert.equal(parseConfluenceModel({ ...artifact, testThrough: artifact.testThrough + 1 }), undefined);
+  assert.equal(parseConfluenceModel({
+    ...artifact,
+    testMetrics: { ...artifact.testMetrics, network: evaluation(0.4) },
+  }), undefined);
 });

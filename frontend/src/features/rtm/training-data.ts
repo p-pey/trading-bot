@@ -10,6 +10,7 @@ import {
 } from '../../rtm.ts';
 import { DAY, indexIds, type CapPoint, type DailyPrice } from '../../rtm-types.ts';
 import { intersectsZone } from '../../rtm-wasm.ts';
+import { confluenceInput } from './confluence-data.ts';
 
 export const historyDays = 60;
 const sides: RtmSide[] = ['demand', 'supply'];
@@ -78,7 +79,9 @@ export function prepareRtmExamples(caps: CapPoint[], prices: DailyPrice[]) {
       const labels = interval && coinOrigin
         ? coinLabels(future.flatMap((point) => byDay.get(point.at) ?? []), coinOrigin.close, interval, side, coinBase)
         : null;
-      return [{ side, zones, coinBase: coinBase ?? null, aligned: Boolean(interval), coinLabels: labels }];
+      const input = confluenceInput(history, prices, side, zones, coinBase);
+      if (!input) return [];
+      return [{ side, zones, coinBase: coinBase ?? null, aligned: Boolean(interval), coinLabels: labels, input }];
     });
     if (scenarios.length) {
       windows.push({

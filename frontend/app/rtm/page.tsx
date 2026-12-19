@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { buildRtmExplanation } from '../../src/features/rtm/explanation';
 import { loadRtm } from '../../src/features/rtm/load';
 import { midpointMove } from '../../src/features/rtm/scenario-band';
 import {
@@ -14,6 +15,8 @@ import {
 import { num, signed, usd, utc } from '../ui/format';
 import { PriceForecastPanel } from '../ui/price-forecast-panel';
 import { EmptyState, Metric, PageIntro } from '../ui/primitives';
+import { MarketComparisonChart } from './market-comparison-chart';
+import { RtmExplanation } from './rtm-explanation';
 import { ScenarioRangeChart } from './scenario-range-chart';
 
 const cap = new Intl.NumberFormat('en-US', {
@@ -43,11 +46,13 @@ export default async function RtmPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const query = await searchParams;
+  const loaded = await loadRtm(query);
+  const explanation = buildRtmExplanation(loaded);
   const {
     side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices,
     coinPrice, demand, supply, weeklyDemand, weeklySupply, coinZone, coinZoneSource, nearest, rankedBase,
-    profile, neural, rows, targetZones, path, scenarioBands, fresh,
-  } = await loadRtm(query);
+    profile, neural, confluence, comparison, rows, targetZones, path, scenarioBands, fresh,
+  } = loaded;
   return (
     <>
       <PageIntro label="Market structure" title="RTM market bases">
@@ -160,6 +165,20 @@ export default async function RtmPage({
                   : 'The requested coin is outside the tracked universe. Choose a tracked coin.'}
             </p>
           )}
+        </section>
+
+        <section className="surface data-panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Cross-chart comparison</h2>
+              <p>Compare the coin with TOTAL, TOTAL2 and TOTAL3 on the same closed UTC dates.</p>
+            </div>
+          </div>
+          <MarketComparisonChart
+            points={comparison.points}
+            changes={comparison.changes}
+            coin={data?.chosen?.id ?? 'Coin'}
+          />
         </section>
 
         <section className="surface data-panel">
@@ -363,6 +382,51 @@ export default async function RtmPage({
                 title={path ? 'No eligible historical paths for this scenario' : 'Choose three valid market zones'}
               />
             )}
+            <div className="panel-footer">
+              <h3>Trained three-index model</h3>
+              {confluence ? (
+                <>
+                  <dl className="evidence-list">
+                    <div>
+                      <dt>Aligned index zones within 7 days</dt>
+                      <dd>{num(100 * confluence.prediction.alignment, 1)}%</dd>
+                    </div>
+                    {confluence.hasCoinBase && (
+                      <>
+                        <div>
+                          <dt>Coin base touch given index alignment</dt>
+                          <dd>{num(100 * confluence.prediction.coinTargetGivenAlignment, 1)}%</dd>
+                        </div>
+                        <div>
+                          <dt>Joint aligned-and-touched probability</dt>
+                          <dd>{num(100 * confluence.prediction.joint, 1)}%</dd>
+                        </div>
+                      </>
+                    )}
+                  </dl>
+                  <p>
+                    Local neural model · {confluence.testDates} held-out test dates · closed-data cutoff{' '}
+                    {utc(confluence.cutoff)}. The coin probability is conditional on aligned index arrivals.
+                  </p>
+                  <p>
+                    Held-out Brier (lower is better): alignment {num(confluence.testMetrics.network.alignment.brier, 3)}
+                    {' '}vs base {num(confluence.testMetrics.baseRate.alignment.brier, 3)} / linear{' '}
+                    {num(confluence.testMetrics.linear.alignment.brier, 3)}; coin touch{' '}
+                    {num(confluence.testMetrics.network.coinTargetGivenAlignment.brier, 3)} vs base{' '}
+                    {num(confluence.testMetrics.baseRate.coinTargetGivenAlignment.brier, 3)} / linear{' '}
+                    {num(confluence.testMetrics.linear.coinTargetGivenAlignment.brier, 3)}; joint{' '}
+                    {num(confluence.testMetrics.network.joint.brier, 3)} vs base{' '}
+                    {num(confluence.testMetrics.baseRate.joint.brier, 3)} / linear{' '}
+                    {num(confluence.testMetrics.linear.joint.brier, 3)}.
+                  </p>
+                </>
+              ) : (
+                <p>
+                  No validated three-index model is active. Deterministic RTM zones and replay remain available;
+                  unvalidated probability estimates are intentionally withheld.
+                </p>
+              )}
+            </div>
             {rankedBase && coinZone === rankedBase && (
               <div className="panel-footer">
                 <h3>First retest outlook</h3>
@@ -380,6 +444,7 @@ export default async function RtmPage({
             )}
           </section>
         </div>
+        <RtmExplanation selection={explanation.selection} points={explanation.points} />
       </div>
     </>
   );

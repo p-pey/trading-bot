@@ -29,7 +29,7 @@ The market table shows signed 1-hour and 24-hour price changes from closed hourl
 
 The worker also runs the [BTC expansion strategy](BTC_EXPANSION_STRATEGY.md) on every completed hourly scan. A confirmed expansion signal requires a BTC breakout and coin outperformance that still holds in paired quotes at cutoff. The BTC rally screen shows setups, confirmed signals and the scan’s expiry. The Outcomes page reports four-hour BTC-relative returns by strategy version.
 
-Open **RTM market bases** to align TOTAL, TOTAL2, and TOTAL3 supply or demand zones with a coin’s next base. The dashboard starts with public CoinBoss snapshots and Kraken daily candles. Set `RTM_INDEX_DIR` to use your own TradingView daily exports. The [RTM market confluence strategy](RTM_MARKET_CONFLUENCE_STRATEGY.md) documents the levels, replay, and neural-model validation design.
+Open **RTM market bases** to align TOTAL, TOTAL2, and TOTAL3 supply or demand zones with a coin’s next base. The page compares all three index charts with the coin on shared dates using percentage returns, shows 1D/1W/1M/3M comparisons, and explains the rule-based evidence. Exact TradingView index exports can replace the CoinBoss proxy using `RTM_INDEX_DIR`. An optional PyTorch TCN can estimate aligned index arrivals and the coin-base touch only after strict chronological, held-out validation; see the [RTM strategy and local training guide](RTM_MARKET_CONFLUENCE_STRATEGY.md). The repository does not include historical CSVs or trained model weights, so no trained probabilities are available until you run the local workflow. For optional natural-language explanations, configure LM Studio on `127.0.0.1`; scenario data is never sent to a hosted model.
 
 ## Operate and maintain
 

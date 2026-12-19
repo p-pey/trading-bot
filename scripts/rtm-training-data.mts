@@ -8,7 +8,11 @@ import {
   candleFeatures, minimumRetestOutcomeDates, minimumRetestWindows, prepareRetests,
   retestFeatureVersion, retestHistory, retestHorizon, summarizeRetestSplits, zoneFeatures,
 } from '../frontend/src/features/rtm/retest-data.ts';
-import { historyDays, prepareRtmExamples, splitRtmExamples } from '../frontend/src/features/rtm/training-data.ts';
+import { historyDays, prepareRtmExamples } from '../frontend/src/features/rtm/training-data.ts';
+import {
+  confluenceFeatureVersion, confluenceHistoryDays, confluenceMinimumOutcomeDates, confluenceMinimumWindows,
+  confluenceSequenceFeatures, confluenceZoneFeatures, splitConfluenceWindows,
+} from '../frontend/src/features/rtm/confluence-data.ts';
 import type { Asset } from '../frontend/src/domain.ts';
 import { countTrainingEpisodes, rtmRules } from '../frontend/src/rtm.ts';
 import { DAY, type DailyPrice, type MarketCaps } from '../frontend/src/rtm-types.ts';
@@ -48,10 +52,10 @@ function main() {
 --indices DIRECTORY     Directory with TOTAL.csv, TOTAL2.csv and TOTAL3.csv
 --coin-csv FILE         Daily USD coin export instead of cached Kraken candles
 --retests               Prepare daily coin first-retests independently of the indices
---kraken-csv FILE       Headerless Kraken 1440-minute OHLCVT archive (with --retests)
+--kraken-csv FILE       Kraken 1440-minute OHLCVT archive (also supplies matching training candles)
 --trade-csv FILE        Matching Kraken trade archive (with --kraken-csv and --with-profile)
 --with-profile          Require a verified trade profile for each model candidate (with --retests)
---pair PAIR             Kraken API pair for --coin-csv when absent from the cached universe
+--pair PAIR             Kraken pair for the selected coin (required to train either model)
 --db FILE               Scanner database (defaults to SCANNER_DB or data/live.sqlite)
 --output FILE           Write a new dataset file if all training checks pass
 --help                  Show this help`);
@@ -64,7 +68,7 @@ function main() {
   const tradeCsv = values['trade-csv'];
   const retests = Boolean(values.retests);
   const withProfile = Boolean(values['with-profile']);
-  if ((withProfile || values.pair || krakenCsv || tradeCsv) && !retests) throw new Error('Retest data options require --retests.');
+  if ((withProfile || tradeCsv) && !retests) throw new Error('Trade-profile options require --retests.');
   if (retests && values.indices) throw new Error('--retests uses coin data independently of --indices.');
   if (coinCsv && krakenCsv) throw new Error('Choose one daily candle export.');
   if (tradeCsv && (!krakenCsv || !withProfile)) throw new Error('--trade-csv requires --kraken-csv and --with-profile.');
@@ -89,12 +93,10 @@ function main() {
       }
       if (!retests && !values.indices) caps = observation<MarketCaps>('rtm-caps', 'all');
       if (!coinCsv && !krakenCsv) prices = observation<DailyPrice[]>('rtm-daily', coin) ?? [];
-      if (retests) {
-        const cachedPair = observation<Asset[]>('universe', 'all')?.find((asset) => asset.id === coin)?.pair;
-        if (cachedPair && pair && cachedPair !== pair) throw new Error(`The cached Kraken pair for ${coin} is ${cachedPair}.`);
-        pair = cachedPair ?? pair;
-        profiles = readRtmProfiles(observation('rtm-volume-profile', coin), pair ?? '', now);
-      }
+      const cachedPair = observation<Asset[]>('universe', 'all')?.find((asset) => asset.id === coin)?.pair;
+      if (cachedPair && pair && cachedPair !== pair) throw new Error(`The cached Kraken pair for ${coin} is ${cachedPair}.`);
+      pair = cachedPair ?? pair;
+      if (retests) profiles = readRtmProfiles(observation('rtm-volume-profile', coin), pair ?? '', now);
     } finally {
       db.close();
     }
@@ -144,22 +146,42 @@ function main() {
     console.log(JSON.stringify(report, null, 2));
     return;
   }
+  if (krakenCsv) {
+    const archive = readCsv<{ candles: DailyPrice[] }>('-rtm-kraken-daily', krakenCsv);
+    prices = archive.candles;
+  }
   if (!caps?.daily?.length) throw new Error('No closed market-cap history. Collect it first or supply --indices.');
 
   const { completeWindows, windows } = prepareRtmExamples(caps.daily, prices);
   const longestMarketStreak = longestDailyStreak(caps.daily);
   const daysPerWindow = historyDays + rtmRules.daysForward + 1;
-  const splits = splitRtmExamples(windows);
-  const counts = (rows: typeof windows) => ({
-    firstCutoff: rows[0] ? new Date(rows[0].cutoff).toISOString().slice(0, 10) : null,
-    lastCutoff: rows.length ? new Date(rows[rows.length - 1].cutoff).toISOString().slice(0, 10) : null,
-    marketWindows: rows.length,
-    withAlignment: rows.filter((row) => row.scenarios.some((scenario) => scenario.aligned)).length,
-    withNonAlignment: rows.filter((row) => row.scenarios.some((scenario) => !scenario.aligned)).length,
-    withCoinOutcome: rows.filter((row) => row.scenarios.some((scenario) => scenario.coinLabels)).length,
-    withCoinHit: rows.filter((row) => row.scenarios.some((scenario) => scenario.coinLabels?.targetHit === true)).length,
-    withCoinMiss: rows.filter((row) => row.scenarios.some((scenario) => scenario.coinLabels?.targetHit === false)).length,
-  });
+  const examples = windows.flatMap(({ cutoff, labelEnd, scenarios }) => scenarios.map((scenario) => ({
+    cutoff,
+    labelEnd,
+    side: scenario.side,
+    sequence: scenario.input.sequence,
+    zones: scenario.input.zones,
+    aligned: scenario.aligned,
+    coinTarget: scenario.coinLabels?.targetHit ?? null,
+  })));
+  const splits = splitConfluenceWindows(examples);
+  const dates = [...new Set(examples.map(({ cutoff }) => cutoff))].sort((a, b) => a - b);
+  const counts = (rows: typeof examples) => {
+    const unique = [...new Set(rows.map(({ cutoff }) => cutoff))].sort((a, b) => a - b);
+    const dateCount = (predicate: (row: (typeof rows)[number]) => boolean) =>
+      new Set(rows.filter(predicate).map(({ cutoff }) => cutoff)).size;
+    return {
+      firstCutoff: unique[0] ? new Date(unique[0]).toISOString().slice(0, 10) : null,
+      lastCutoff: unique.at(-1) ? new Date(unique.at(-1)!).toISOString().slice(0, 10) : null,
+      marketWindows: unique.length,
+      examples: rows.length,
+      withAlignment: dateCount((row) => row.aligned),
+      withNonAlignment: dateCount((row) => !row.aligned),
+      withCoinOutcome: dateCount((row) => row.coinTarget !== null),
+      withCoinHit: dateCount((row) => row.coinTarget === true),
+      withCoinMiss: dateCount((row) => row.coinTarget === false),
+    };
+  };
   const splitCounts = Object.fromEntries(Object.entries(splits).map(([name, rows]) => [name, counts(rows)]));
   const blockers: string[] = [];
   if (caps.source !== 'TradingView CSV') {
@@ -169,32 +191,51 @@ function main() {
     blockers.push(`The longest run is ${longestMarketStreak} consecutive closed days. One training window requires ${daysPerWindow}.`);
   }
   if (!prices.length) {
-    blockers.push(`No closed ${coin} candles. Collect Kraken history or supply a daily USD export with --coin-csv.`);
+    blockers.push(`No closed ${coin} candles. Collect Kraken history or supply a Kraken archive with --kraken-csv.`);
   }
-  if (windows.length < rtmRules.minimumTrainingEpisodes) {
-    blockers.push(`Need at least ${rtmRules.minimumTrainingEpisodes} labeled, non-overlapping market windows.`);
+  if (coinCsv) {
+    blockers.push('A deployable confluence model requires Kraken pair candles, matching runtime data. Supply --kraken-csv or use the scanner cache; --coin-csv is research-only.');
+  }
+  if (!pair || !/^[A-Z0-9]{1,32}$/.test(pair)) {
+    blockers.push('A Kraken pair is required to identify the coin data. Supply --pair or a scanner database with that asset.');
+  }
+  if (dates.length < confluenceMinimumWindows) {
+    blockers.push(`Need at least ${confluenceMinimumWindows} eligible, non-overlapping market dates with all three RTM zones.`);
   }
   for (const [name, split] of Object.entries(splitCounts)) {
-    if (!split.withAlignment || !split.withNonAlignment) blockers.push(`${name} needs both market outcomes.`);
-    if (!split.withCoinHit || !split.withCoinMiss) blockers.push(`${name} needs coin-target hits and misses.`);
+    if (split.withAlignment < confluenceMinimumOutcomeDates || split.withNonAlignment < confluenceMinimumOutcomeDates) {
+      blockers.push(`${name} needs at least ${confluenceMinimumOutcomeDates} distinct dates for both alignment outcomes.`);
+    }
+    if (split.withCoinHit < confluenceMinimumOutcomeDates || split.withCoinMiss < confluenceMinimumOutcomeDates) {
+      blockers.push(`${name} needs at least ${confluenceMinimumOutcomeDates} distinct dates for both coin-target outcomes.`);
+    }
   }
   const report = {
-    featureVersion: 1,
+    kind: 'market-confluence',
+    featureVersion: confluenceFeatureVersion,
+    sequenceDays: confluenceHistoryDays,
+    sequenceFeatures: confluenceSequenceFeatures,
+    zoneFeatures: confluenceZoneFeatures,
+    horizonDays: rtmRules.daysForward,
+    arrivalSpreadDays: rtmRules.arrivalSpread,
     marketSource: caps.source,
     marketClosedDays: caps.daily.length,
     longestMarketStreak,
     daysPerWindow,
     coin,
-    coinSource: prices.length ? (coinCsv ? 'TradingView CSV' : 'Kraken cache') : 'Unavailable',
+    pair,
+    coinSource: prices.length
+      ? krakenCsv ? 'Operator-supplied Kraken OHLCVT archive' : coinCsv ? 'Operator-supplied research CSV' : 'Kraken cache'
+      : 'Unavailable',
     coinClosedDays: prices.length,
     replayWindows: countTrainingEpisodes(caps.daily),
     completeWindows,
-    counts: counts(windows),
+    counts: counts(examples),
     splits: splitCounts,
     blockers,
   };
   if (values.output && !blockers.length) {
-    writeFileSync(values.output, JSON.stringify({ report, splits }) + '\n', { flag: 'wx' });
+    writeFileSync(values.output, JSON.stringify({ report, examples, splits: splitCounts }) + '\n', { flag: 'wx' });
   }
   if (values.output && blockers.length) process.exitCode = 1;
   console.log(JSON.stringify(report, null, 2));

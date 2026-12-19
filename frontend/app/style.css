@@ -2322,3 +2322,235 @@ tbody th {
     scroll-behavior: auto !important;
   }
 }
+
+.rtm-comparison-chart {
+  display: grid;
+  gap: 13px;
+  margin: 0;
+  padding: 2px 20px 18px;
+}
+.rtm-comparison-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rtm-comparison-toolbar > div:first-child {
+  display: grid;
+  gap: 2px;
+}
+.rtm-comparison-toolbar strong {
+  color: var(--paper);
+  font-size: 13px;
+}
+.rtm-comparison-toolbar span,
+.rtm-comparison-chart figcaption {
+  color: var(--muted);
+  font-size: 11px;
+}
+.rtm-comparison-range {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--field);
+}
+.rtm-comparison-range button {
+  min-width: 44px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: 11px var(--mono);
+  cursor: pointer;
+}
+.rtm-comparison-range button.is-selected {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.rtm-comparison-plot {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: linear-gradient(160deg, var(--tint), var(--panel) 55%);
+}
+.rtm-comparison-plot svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 230px;
+}
+.rtm-comparison-grid {
+  stroke: var(--line);
+  stroke-dasharray: 3 5;
+  stroke-width: 1;
+}
+.rtm-comparison-axis {
+  fill: var(--muted);
+  font: 11px var(--mono);
+}
+.rtm-comparison-line {
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.rtm-comparison-line[data-series='TOTAL'] {
+  stroke: var(--accent);
+}
+.rtm-comparison-line[data-series='TOTAL2'] {
+  stroke: var(--accent-secondary);
+  stroke-dasharray: 7 4;
+}
+.rtm-comparison-line[data-series='TOTAL3'] {
+  stroke: var(--warning);
+  stroke-dasharray: 2 4;
+}
+.rtm-comparison-line[data-series='coin'] {
+  stroke: var(--positive);
+}
+.rtm-comparison-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rtm-comparison-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.rtm-comparison-legend li > span {
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.rtm-comparison-legend li[data-series='TOTAL2'] > span {
+  background: var(--accent-secondary);
+}
+.rtm-comparison-legend li[data-series='TOTAL3'] > span {
+  background: var(--warning);
+}
+.rtm-comparison-legend li[data-series='coin'] > span {
+  background: var(--positive);
+}
+.rtm-comparison-table {
+  margin: 0;
+}
+.rtm-comparison-table table {
+  min-width: 560px;
+}
+.rtm-comparison-table td,
+.rtm-comparison-table th {
+  white-space: nowrap;
+}
+.rtm-comparison-chart figcaption {
+  max-width: 900px;
+  line-height: 1.6;
+}
+.rtm-comparison-empty {
+  display: grid;
+  gap: 4px;
+  padding: 20px 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.rtm-comparison-empty strong {
+  color: var(--paper);
+}
+.rtm-explanation {
+  padding-bottom: 18px;
+}
+.rtm-explanation .panel-heading {
+  align-items: flex-start;
+}
+.rtm-explanation .panel-heading button {
+  flex: 0 0 auto;
+}
+.rtm-explanation-local,
+.rtm-explanation-answer {
+  margin: 0 20px 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: linear-gradient(155deg, var(--tint), var(--panel) 70%);
+}
+.rtm-explanation-local > strong,
+.rtm-explanation-answer-heading strong {
+  color: var(--paper);
+  font-size: 13px;
+}
+.rtm-explanation-local ul {
+  display: grid;
+  gap: 7px;
+  margin: 10px 0;
+  padding-left: 19px;
+  color: var(--text);
+  font-size: 12px;
+}
+.rtm-explanation-local p,
+.rtm-explanation-answer > p,
+.rtm-explanation-status {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.rtm-explanation-status {
+  margin: 0 20px 12px;
+  color: var(--warning);
+}
+.rtm-explanation-answer-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.rtm-explanation-answer-heading span {
+  color: var(--quiet);
+  font: 11px var(--mono);
+}
+.rtm-explanation-answer pre {
+  max-height: 560px;
+  overflow: auto;
+  margin: 0 0 9px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .rtm-comparison-chart {
+    padding-inline: 12px;
+  }
+  .rtm-comparison-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .rtm-comparison-plot svg {
+    min-height: 180px;
+  }
+  .rtm-explanation .panel-heading {
+    flex-direction: column;
+  }
+  .rtm-explanation-local,
+  .rtm-explanation-answer {
+    margin-inline: 12px;
+    padding-inline: 12px;
+  }
+  .rtm-explanation-status {
+    margin-inline: 12px;
+  }
+}
