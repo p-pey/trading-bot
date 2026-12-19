@@ -191,21 +191,25 @@ func TestRtmSnapshotBoundsHistoryToSelectedCoin(t *testing.T) {
 	must(t, Put(s.DB, "universe", "all", now, []Asset{{ID: "BTC"}, {ID: "ETH"}, {ID: "SOL"}}))
 	for _, id := range []string{"BTC", "ETH", "SOL"} {
 		must(t, Put(s.DB, "rtm-daily", id, now, []DailyPrice{{At: now, Close: 100}}))
+		must(t, Put(s.DB, "rtm-hourly", id, now, []Bar{{T: now - Hour, O: 100, H: 101, L: 99, C: 100, V: 1}}))
+		must(t, Put(s.DB, "rtm-history", id, now, RTMPriceHistory{Source: "Coinbase Exchange", Product: id + "-USD", Status: "complete", UpdatedAt: now, Daily: []DailyPrice{{At: now, Close: 100}}}))
 	}
 	for _, c := range []struct{ id, want string }{{"SOL", "SOL"}, {"UNKNOWN", "ETH"}, {"", "ETH"}} {
 		snapshot, e := s.Snapshot("rtm", c.id, now, false)
 		must(t, e)
-		found := 0
+		found := map[string]int{}
 		for _, r := range snapshot.Rows {
-			if r.Kind == "rtm-daily" {
-				found++
+			if r.Kind == "rtm-daily" || r.Kind == "rtm-hourly" || r.Kind == "rtm-history" {
+				found[r.Kind]++
 				if r.ID != c.want {
-					t.Fatal("unrelated history returned")
+					t.Fatalf("unrelated %s history returned", r.Kind)
 				}
 			}
 		}
-		if found != 1 {
-			t.Fatal("missing selected history")
+		for _, kind := range []string{"rtm-daily", "rtm-hourly", "rtm-history"} {
+			if found[kind] != 1 {
+				t.Fatalf("missing selected %s history", kind)
+			}
 		}
 	}
 }

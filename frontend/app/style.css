@@ -2364,7 +2364,9 @@ tbody th {
 }
 .rtm-comparison-range {
   display: flex;
+  max-width: 100%;
   gap: 4px;
+  overflow-x: auto;
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -3256,5 +3258,280 @@ tbody th {
   .rtm-page .evidence-list dd {
     max-width: none;
     text-align: left;
+  }
+}
+
+/* Multi-timeframe RTM history: source and coverage stay visible beside each read. */
+.rtm-timeframes {
+  overflow: hidden;
+}
+.rtm-timeframe-note {
+  margin: 0 20px 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.rtm-timeframe-freshness {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 18px;
+  margin: 0 20px 16px;
+  color: var(--quiet);
+  font: 11px var(--mono);
+}
+.rtm-timeframe-freshness [data-freshness='recent'] {
+  color: var(--positive);
+}
+.rtm-timeframe-freshness [data-freshness='stale'] {
+  color: var(--warning, var(--negative));
+}
+.rtm-timeframe-freshness [data-freshness='missing'] {
+  color: var(--quiet);
+}
+.rtm-timeframe-tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 0 20px 14px;
+}
+.rtm-timeframe-tabs button {
+  display: grid;
+  flex: 1 0 116px;
+  gap: 5px;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-raised, var(--surface));
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+}
+.rtm-timeframe-tabs button:hover,
+.rtm-timeframe-tabs button:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+.rtm-timeframe-tabs button.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  color: var(--paper);
+}
+.rtm-timeframe-tabs button strong {
+  font-size: 14px;
+}
+.rtm-timeframe-tabs button small {
+  color: var(--quiet);
+  font: 10px var(--mono);
+}
+.rtm-timeframe-active {
+  margin: 0 20px 18px;
+  padding: 15px 16px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 90%, var(--accent));
+}
+.rtm-timeframe-active-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+.rtm-timeframe-active-heading > div:first-child,
+.rtm-timeframe-source {
+  display: grid;
+  gap: 5px;
+}
+.rtm-timeframe-active-heading > div:first-child > span,
+.rtm-timeframe-source > span {
+  color: var(--quiet);
+  font-size: 11px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.rtm-timeframe-active-heading > div:first-child > strong {
+  color: var(--paper);
+  font-size: clamp(22px, 3vw, 32px);
+  font-variant-numeric: tabular-nums;
+}
+.rtm-timeframe-active-heading small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.rtm-timeframe-source {
+  max-width: 42%;
+  text-align: right;
+}
+.rtm-timeframe-source strong {
+  color: var(--paper);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.rtm-timeframe-chart {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(70px, auto) minmax(0, 1fr);
+  margin: 17px 0 0;
+}
+.rtm-timeframe-chart svg {
+  width: 100%;
+  min-height: 235px;
+  overflow: visible;
+}
+.rtm-timeframe-chart-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 10px 13px 0;
+  color: var(--quiet);
+  font: 10px var(--mono);
+  text-align: right;
+}
+.rtm-timeframe-grid {
+  stroke: var(--line);
+  stroke-dasharray: 3 6;
+  stroke-width: 1;
+}
+.rtm-timeframe-line {
+  fill: none;
+  stroke: var(--accent-secondary);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.2;
+  vector-effect: non-scaling-stroke;
+}
+.rtm-timeframe-point {
+  fill: var(--accent-secondary);
+  stroke: var(--surface);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.rtm-timeframe-chart figcaption {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--quiet);
+  font: 10px var(--mono);
+}
+.rtm-timeframe-empty {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+  padding: 28px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+}
+.rtm-timeframe-empty strong {
+  color: var(--paper);
+}
+.rtm-timeframe-table-wrap {
+  overflow-x: auto;
+  margin: 0 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.rtm-timeframe-table {
+  width: 100%;
+  min-width: 1030px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.rtm-timeframe-table th,
+.rtm-timeframe-table td {
+  padding: 12px 13px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  text-align: left;
+}
+.rtm-timeframe-table thead th {
+  background: color-mix(in srgb, var(--surface) 84%, var(--accent));
+  color: var(--quiet);
+  font-size: 10px;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.rtm-timeframe-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.rtm-timeframe-table tbody th {
+  width: 190px;
+  color: var(--paper);
+}
+.rtm-timeframe-table tbody th strong,
+.rtm-timeframe-table tbody th small,
+.rtm-timeframe-table td strong,
+.rtm-timeframe-table td small {
+  display: block;
+}
+.rtm-timeframe-table tbody th small,
+.rtm-timeframe-table td small {
+  margin-top: 5px;
+  color: var(--quiet);
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.rtm-timeframe-table td {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.rtm-timeframe-table td > strong {
+  color: var(--paper);
+  font-weight: 600;
+}
+.rtm-timeframe-table td[data-direction='1'] {
+  color: var(--positive);
+  font-weight: 700;
+}
+.rtm-timeframe-table td[data-direction='-1'] {
+  color: var(--negative);
+  font-weight: 700;
+}
+.rtm-timeframe-footnote {
+  margin: 14px 20px 19px;
+  color: var(--quiet);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+@media (max-width: 700px) {
+  .rtm-timeframe-note,
+  .rtm-timeframe-freshness,
+  .rtm-timeframe-tabs,
+  .rtm-timeframe-active,
+  .rtm-timeframe-table-wrap,
+  .rtm-timeframe-footnote {
+    margin-inline: 13px;
+  }
+  .rtm-timeframe-tabs {
+    padding-inline: 0;
+  }
+  .rtm-timeframe-active {
+    padding: 13px 11px 10px;
+  }
+  .rtm-timeframe-active-heading {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .rtm-timeframe-source {
+    max-width: 100%;
+    text-align: left;
+  }
+  .rtm-timeframe-chart {
+    grid-template-columns: minmax(57px, auto) minmax(0, 1fr);
+  }
+  .rtm-timeframe-chart svg {
+    min-height: 190px;
+  }
+  .rtm-timeframe-chart figcaption {
+    font-size: 9px;
   }
 }

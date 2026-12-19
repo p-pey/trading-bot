@@ -19,6 +19,7 @@ import { MarketComparisonChart } from './market-comparison-chart';
 import { MarketCompositionChart } from './market-composition-chart';
 import { RtmExplanation } from './rtm-explanation';
 import { ScenarioRangeChart } from './scenario-range-chart';
+import { TimeframeAnalysis } from './timeframe-analysis';
 
 const cap = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -91,9 +92,9 @@ export default async function RtmPage({
   const loaded = await loadRtm(query);
   const explanation = buildRtmExplanation(loaded);
   const {
-    side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices,
+    asOf, side, rawTargets, manual, badTargets, inputPrice, badCoinPrice, data, caps, unknownCoin, hasXrp, prices,
     coinPrice, demand, supply, weeklyDemand, weeklySupply, coinZone, coinZoneSource, nearest, rankedBase,
-    profile, neural, confluence, comparison, rows, targetZones, path, scenarioBands, fresh,
+    profile, neural, confluence, comparison, comparisonSource, timeframes, timeframeNote, rows, targetZones, path, scenarioBands, fresh,
   } = loaded;
   const status = caps && targetZones
     ? describeConfluence(currentConfluence(caps.daily, caps.current, targetZones, side))
@@ -179,7 +180,9 @@ export default async function RtmPage({
         <div className="panel-heading">
           <div>
             <h2>Shared-date performance</h2>
-            <p>Every series uses the same closed dates and percentage-return scale. Positive means it rose; negative means it fell.</p>
+            <p>
+              Every series uses the same closed dates and percentage-return scale. Positive means it rose; negative means it fell. Index source: {caps?.source ?? 'unavailable — no market-cap snapshot'}; coin source: {comparisonSource}.
+            </p>
           </div>
         </div>
         <MarketComparisonChart
@@ -188,6 +191,15 @@ export default async function RtmPage({
           coin={data?.chosen?.id ?? 'Coin'}
         />
       </section>
+
+      <TimeframeAnalysis
+        coin={data?.chosen?.id}
+        views={timeframes}
+        note={timeframeNote}
+        now={asOf}
+        dailyUpdatedAt={data?.history?.dailyCheckedAt || data?.pricesAt}
+        hourlyUpdatedAt={data?.hourlyAt}
+      />
 
       <div className="details-stack">
         <section className="surface data-panel">

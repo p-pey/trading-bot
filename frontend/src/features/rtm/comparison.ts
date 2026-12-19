@@ -2,9 +2,9 @@ import { DAY, type DailyPrice, type MarketCaps } from '../../rtm-types.ts';
 
 export const comparisonSeries = ['TOTAL', 'TOTAL2', 'TOTAL3', 'coin'] as const;
 export type ComparisonSeriesId = (typeof comparisonSeries)[number];
-export const comparisonWindows = [30, 90, 180] as const;
+export const comparisonWindows = [30, 90, 180, 365, 730, 1825, 3650] as const;
 export type ComparisonWindow = (typeof comparisonWindows)[number];
-const maximumComparisonDays = 180;
+const maximumComparisonDays = 3650;
 
 export interface RtmComparisonPoint {
   at: number;
@@ -15,7 +15,7 @@ export interface RtmComparisonPoint {
 }
 
 export interface RtmComparisonChange {
-  days: 1 | 7 | 30 | 90;
+  days: 1 | 7 | 30 | 90 | 180 | 365 | 730 | 1825 | 3650;
   series: Record<ComparisonSeriesId, number | null>;
 }
 
@@ -32,7 +32,7 @@ export function buildRtmComparison(caps: MarketCaps | undefined, prices: DailyPr
   const lastCommon = common.at(-1);
   const points = lastCommon ? common.filter((point) => point.at >= lastCommon.at - maximumComparisonDays * DAY) : [];
   const latest = points.at(-1);
-  const periods = [1, 7, 30, 90] as const;
+  const periods = [1, 7, 30, 90, 180, 365, 730, 1825, 3650] as const;
   const changes = latest ? periods.map((days) => {
     const first = points.find((point) => point.at === latest.at - days * DAY);
     const series = Object.fromEntries(comparisonSeries.map((id) => {

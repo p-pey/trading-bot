@@ -38,7 +38,7 @@ func (f FixtureMarket) Bars(_ context.Context, a Asset, limit int) ([]Bar, error
 		if a.ID == "ETH" {
 			l = c
 		}
-		out = append(out, Bar{hour - int64(limit-i)*Hour, h, l, c, 100})
+		out = append(out, Bar{T: hour - int64(limit-i)*Hour, O: c, H: h, L: l, C: c, V: 100})
 	}
 	return out, nil
 }

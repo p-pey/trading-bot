@@ -3,9 +3,11 @@ package observatory
 import (
 	"context"
 	"errors"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testStore(t *testing.T) *Store {
@@ -37,6 +39,26 @@ func (m *candleRefreshMarket) Bars(ctx context.Context, asset Asset, limit int) 
 		bars = bars[:len(bars)-1]
 	}
 	return bars, err
+}
+
+type historicalPageMarket struct {
+	FixtureMarket
+	calls   []int64
+	product string
+}
+
+func (m *historicalPageMarket) HistoricalDailyPage(_ context.Context, _ Asset, endBefore int64) (HistoricalDailyPage, error) {
+	m.calls = append(m.calls, endBefore)
+	start, end := CoinbaseDailyWindow(m.Now(), endBefore)
+	bucket := start + Day
+	return HistoricalDailyPage{
+		Source:     "Coinbase Exchange",
+		Product:    m.product,
+		Status:     "available",
+		Start:      start,
+		NextBefore: start,
+		Candles:    []DailyPrice{{At: bucket, Close: 100 + float64(len(m.calls)), Low: ptr(99), High: ptr(101)}},
+	}, nil
 }
 
 func TestCandlesRetryStaleBenchmarkWithoutRevisingDecision(t *testing.T) {
@@ -71,6 +93,11 @@ func TestCandlesRetryStaleBenchmarkWithoutRevisingDecision(t *testing.T) {
 	now = cutoff + Minute
 	market.staleBTC = false
 	must(t, scanner.Candles(ctx, hour, 0))
+	hourly, err := Latest[[]Bar](s.DB, "rtm-hourly", "BTC", now)
+	must(t, err)
+	if hourly == nil || len(hourly.Value) != 720 || hourly.Value[0].O <= 0 || hourly.Value[len(hourly.Value)-1].T != hour-Hour {
+		t.Fatalf("expected 720 complete hourly bars with OHLCV, got %+v", hourly)
+	}
 	rally, err := Latest[*RallyStats](s.DB, "btc-rallies", "ETH", now)
 	must(t, err)
 	if rally == nil || rally.At != now || rally.Value == nil || rally.Value.AsOf != hour {
@@ -81,6 +108,38 @@ func TestCandlesRetryStaleBenchmarkWithoutRevisingDecision(t *testing.T) {
 	must(t, err)
 	if expansion == nil || expansion.Value.Bitcoin != nil || expansion.Value.Issued != cutoff {
 		t.Fatalf("after-cutoff candles changed the issued expansion decision: %+v", expansion)
+	}
+}
+
+func TestRTMHistoryPagesAreMergedAndReplaced(t *testing.T) {
+	s := testStore(t)
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC).UnixMilli()
+	market := &historicalPageMarket{
+		FixtureMarket: FixtureMarket{Now: func() int64 { return now }},
+		product:       "BTC-USD",
+	}
+	scanner := NewScanner(s, market)
+	scanner.now = func() int64 { return now }
+	must(t, Put(s.DB, "universe", "all", now, []Asset{{ID: "BTC", Pair: "XXBTZUSD"}}))
+
+	must(t, scanner.RTMHistory(context.Background(), math.MaxInt64))
+	first, err := Latest[RTMPriceHistory](s.DB, "rtm-history", "BTC", now)
+	must(t, err)
+	if first == nil || len(first.Value.Daily) != 1 || first.Value.Status != "backfilling" || len(market.calls) != 1 || market.calls[0] != 0 {
+		t.Fatalf("unexpected first history page: %+v; cursors=%v", first, market.calls)
+	}
+
+	now += 10 * Minute
+	must(t, scanner.RTMHistory(context.Background(), math.MaxInt64))
+	merged, err := Latest[RTMPriceHistory](s.DB, "rtm-history", "BTC", now)
+	must(t, err)
+	if merged == nil || len(merged.Value.Daily) != 2 || merged.Value.Daily[0].At >= merged.Value.Daily[1].At || len(market.calls) != 2 || market.calls[1] != first.Value.DailyNextBefore {
+		t.Fatalf("backfill did not merge chronologically: %+v; cursors=%v", merged, market.calls)
+	}
+	var rows int
+	must(t, s.DB.QueryRow("SELECT count(*) FROM observation WHERE kind='rtm-history' AND id='BTC'").Scan(&rows))
+	if rows != 1 {
+		t.Fatalf("stored %d full history snapshots instead of one replaceable row", rows)
 	}
 }
 

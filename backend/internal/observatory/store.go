@@ -63,6 +63,23 @@ func Put(q Queryer, kind, id string, at int64, value any) error {
 	_, err = q.Exec("INSERT OR IGNORE INTO observation VALUES(?,?,?,?)", kind, id, at, string(v))
 	return err
 }
+
+// Replace is for bounded, mutable snapshots whose payload already contains their history.
+// Call it inside a transaction so a failed insert cannot remove the previous snapshot.
+func Replace(q Queryer, kind, id string, at int64, value any) error {
+	if at <= 0 {
+		return errors.New("invalid replacement timestamp")
+	}
+	v, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if _, err = q.Exec("DELETE FROM observation WHERE kind=? AND id=?", kind, id); err != nil {
+		return err
+	}
+	_, err = q.Exec("INSERT INTO observation VALUES(?,?,?,?)", kind, id, at, string(v))
+	return err
+}
 func Latest[T any](q Queryer, kind, id string, end int64) (*Timed[T], error) {
 	var at int64
 	var raw string

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { firstRetest, type CoinBase } from '../src/features/rtm/coin-bases.ts';
-import { buildRtmComparison } from '../src/features/rtm/comparison.ts';
+import { buildRtmComparison, comparisonWindows } from '../src/features/rtm/comparison.ts';
 import { buildMarketComposition } from '../src/features/rtm/composition.ts';
 import {
   confluenceFeatureVersion,
@@ -299,6 +299,24 @@ test('shared chart comparison uses matching closed dates and shows different hor
   const missingDate = buildRtmComparison(caps, prices.filter(({ at }) => at !== 90 * DAY));
   assert.equal(missingDate.points.length, 90);
   assert.equal(missingDate.changes[0].series.TOTAL, null);
+});
+
+test('shared-date coin and TOTAL comparisons expose annual and multi-year windows', () => {
+  const daily: CapPoint[] = Array.from({ length: 2000 }, (_, i) => ({
+    at: (i + 1) * DAY,
+    TOTAL: 1000 + i,
+    TOTAL2: 600 + i * 0.7,
+    TOTAL3: 300 + i * 0.4,
+  }));
+  const prices: DailyPrice[] = daily.map(({ at }, i) => ({ at, close: 10 + i * 0.05 }));
+  const caps = { source: 'TradingView CSV' as const, current: daily.at(-1)!, daily };
+  const comparison = buildRtmComparison(caps, prices);
+  assert.deepEqual(comparisonWindows, [30, 90, 180, 365, 730, 1825, 3650]);
+  assert.equal(comparison.points.length, 2000);
+  assert.ok(comparison.changes.find(({ days }) => days === 365)?.series.TOTAL3 !== null);
+  assert.ok(comparison.changes.find(({ days }) => days === 365)?.series.coin !== null);
+  assert.ok(comparison.changes.find(({ days }) => days === 1825)?.series.coin !== null);
+  assert.equal(comparison.changes.find(({ days }) => days === 3650)?.series.coin, null);
 });
 
 test('LM Studio configuration is strictly loopback-only', () => {

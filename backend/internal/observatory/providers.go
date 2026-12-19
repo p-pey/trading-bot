@@ -32,11 +32,19 @@ type Market interface {
 	MarketCaps(context.Context) (MarketCaps, error)
 	Projects(context.Context, []Asset) (map[string]ProjectProfile, error)
 }
+
+type HistoricalDailyProvider interface {
+	HistoricalDailyPage(context.Context, Asset, int64) (HistoricalDailyPage, error)
+}
+
 type PublicMarket struct {
-	Client   *http.Client
-	IndexDir string
-	mu       sync.Mutex
-	schedule map[string]providerSchedule
+	Client              *http.Client
+	IndexDir            string
+	CoinbaseBaseURL     string
+	mu                  sync.Mutex
+	schedule            map[string]providerSchedule
+	coinbaseProducts    map[string]string
+	coinbaseProductsAt  time.Time
 }
 
 type providerSchedule struct {
@@ -67,7 +75,12 @@ func (p *PublicMarket) request(ctx context.Context, address string) ([]byte, err
 		return nil, err
 	}
 	host := u.Hostname()
-	spacing := map[string]time.Duration{"api.kraken.com": time.Second, "api.coinpaprika.com": 250 * time.Millisecond, "api.coingecko.com": 12500 * time.Millisecond}[host]
+	spacing := map[string]time.Duration{
+		"api.kraken.com":               time.Second,
+		"api.exchange.coinbase.com":    125 * time.Millisecond,
+		"api.coinpaprika.com":           250 * time.Millisecond,
+		"api.coingecko.com":             12500 * time.Millisecond,
+	}[host]
 	maxWait := max(10*time.Second, spacing)
 	for attempt := 0; attempt < 2; attempt++ {
 		p.mu.Lock()
@@ -290,11 +303,13 @@ func parseSpotBar(r []any) (Bar, error) {
 	if len(r) < 7 {
 		return Bar{}, errors.New("invalid OHLC row")
 	}
-	t, h, l, c, v := number(r[0]), number(r[2]), number(r[3]), number(r[4]), number(r[6])
-	if !positive(t) || t != float64(int64(t)) || int64(t)%3600 != 0 || !positive(h) || !positive(l) || !positive(c) || !finite(v) || v < 0 || c > h || c < l {
+	t, o, h, l, c, v := number(r[0]), number(r[1]), number(r[2]), number(r[3]), number(r[4]), number(r[6])
+	if !positive(t) || t != float64(int64(t)) || int64(t)%3600 != 0 ||
+		!positive(o) || !positive(h) || !positive(l) || !positive(c) || !finite(v) || v < 0 ||
+		o > h || o < l || c > h || c < l {
 		return Bar{}, errors.New("invalid OHLC")
 	}
-	return Bar{int64(t) * 1000, h, l, c, v}, nil
+	return Bar{T: int64(t) * 1000, O: o, H: h, L: l, C: c, V: v}, nil
 }
 
 func ParseSpotBars(raw obj, pair string, limit int) ([]Bar, error) {

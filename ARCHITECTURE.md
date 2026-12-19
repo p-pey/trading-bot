@@ -28,7 +28,7 @@ The daily coin RTM retest model and the three-index market-confluence model trai
 | `backend/cmd/observatory/` | Go executable entry point |
 | `backend/internal/observatory/domain.go`, `analytics.go` | Deterministic market rules |
 | `backend/internal/observatory/scanner.go` | Application operations and cutoff publication |
-| `backend/internal/observatory/providers.go`, `projects.go`, `market_caps.go` | Public provider adapters and validation |
+| `backend/internal/observatory/providers.go`, `historical_prices.go`, `projects.go`, `market_caps.go` | Public provider adapters, Kraken candle validation, paged Coinbase daily history, and market-cap data |
 | `backend/internal/observatory/store.go` | SQLite schema, transactions, lease, retention, outcomes |
 | `backend/internal/observatory/http.go`, `quotes.go` | Read API and WebSocket transport |
 | `backend/internal/observatory/runtime.go` | Configuration, scheduling, process lifecycle |
@@ -46,7 +46,9 @@ The read API uses a versioned snapshot contract tailored by view. The frontend p
 
 ## Data lifecycle
 
-The existing SQLite v1 schema is retained without conversion. Each observation stores its availability timestamp. Hourly decisions use only observations available at the cutoff, five minutes after the hour. Decisions issued three or more minutes late are recorded as gaps. Signals, expansion results, and run metadata publish atomically. Historical rows remain immutable.
+The existing SQLite v1 schema is retained without conversion. Each observation stores its availability timestamp. Hourly decisions use only observations available at the cutoff, five minutes after the hour. Decisions issued three or more minutes late are recorded as gaps. Signals, expansion results, and run metadata publish atomically. Decision and event history remains immutable; bounded RTM candle snapshots (`rtm-hourly` and `rtm-history`) are atomically replaced because each row already contains its retained price series.
+
+`rtm-hourly` keeps up to 720 closed Kraken candles per tracked coin for the RTM page. `rtm-history` gradually pages up to 12 years of Coinbase daily candles when the provider has an exact matching USD product; its product catalog is cached, pagination is rate-paced, and unsupported products or missing intervals remain explicit. The frontend aggregates daily candles into UTC weekly/monthly/yearly views, distinguishes current partial periods from older partial coverage, counts skipped intervals without filling them, and reports source and freshness. RTM zone detection still uses Kraken daily/weekly series; the extended Coinbase history is for visible multi-timeframe context and shared-date performance comparisons.
 
 Only one worker may hold the database lease. Heartbeats renew every ten seconds; a crashed lease expires after thirty seconds. Shutdown cancels collection and sockets before releasing the lease and closing storage. Quotes and positioning are retained for ninety days; large feed/candle snapshots for seven days; decision evidence is retained indefinitely.
 

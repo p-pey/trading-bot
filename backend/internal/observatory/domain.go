@@ -29,6 +29,7 @@ type Quote struct {
 }
 type Bar struct {
 	T int64   `json:"t"`
+	O float64 `json:"o,omitempty"`
 	H float64 `json:"h"`
 	L float64 `json:"l"`
 	C float64 `json:"c"`

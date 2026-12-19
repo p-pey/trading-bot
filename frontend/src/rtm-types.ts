@@ -15,6 +15,18 @@ export interface DailyPrice {
   volume?: number;
 }
 
+export interface RtmPriceHistory {
+  source: string;
+  product?: string;
+  status: string;
+  updatedAt: number;
+  dailyCheckedAt: number;
+  dailyBackfilledAt: number;
+  dailyNextBefore?: number;
+  dailyComplete: boolean;
+  daily: DailyPrice[];
+}
+
 export interface RtmVolumeProfile {
   startAt: number;
   endAt: number;
