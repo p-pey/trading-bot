@@ -1,28 +1,39 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f8fafc, #020617);
-  --paper: light-dark(#0f172a, #f8fafc);
-  --text: light-dark(#334155, #e2e8f0);
-  --muted: light-dark(#475569, #cbd5e1);
-  --quiet: light-dark(#52637a, #9dacc1);
-  --line: light-dark(#e2e8f0, #334155);
-  --line-strong: #64748b;
-  --panel: light-dark(#fff, #0f172a);
-  --field: light-dark(#f1f5f9, #1e293b);
-  --tint: light-dark(#eff6ff, #172554);
-  --hover: light-dark(#dbeafe, #1e3a5f);
-  --accent: light-dark(#1d4ed8, #93c5fd);
-  --accent-secondary: light-dark(#075985, #7dd3fc);
-  --positive: light-dark(#065f46, #6ee7b7);
+  --lime-cream: #d9ed92ff;
+  --light-green: #b5e48cff;
+  --light-green-2: #99d98cff;
+  --emerald: #76c893ff;
+  --ocean-mist: #52b69aff;
+  --tropical-teal: #34a0a4ff;
+  --bondi-blue: #168aadff;
+  --cerulean: #1a759fff;
+  --baltic-blue: #1e6091ff;
+  --yale-blue: #184e77ff;
+
+  --bg: light-dark(#f5f9fb, #08141f);
+  --paper: light-dark(#102838, #eff8fa);
+  --text: light-dark(#2b4654, #dcecef);
+  --muted: light-dark(#405b68, #bed2db);
+  --quiet: light-dark(#4e6774, #9db5c2);
+  --line: light-dark(#d7e5ea, #304a59);
+  --line-strong: light-dark(#65818f, #7895a5);
+  --panel: light-dark(#fff, #102330);
+  --field: light-dark(#eaf3f6, #192f3e);
+  --tint: light-dark(#e9f4f7, #142e3e);
+  --hover: light-dark(#dceef2, #214554);
+  --accent: light-dark(var(--baltic-blue), #8ed3ec);
+  --accent-secondary: light-dark(#12636a, #91ddd5);
+  --positive: light-dark(#246443, var(--light-green-2));
   --negative: light-dark(#be123c, #fda4af);
   --warning: light-dark(#92400e, #fcd34d);
-  --primary: light-dark(#1d4ed8, #60a5fa);
-  --primary-hover: light-dark(#1e40af, #93c5fd);
-  --on-primary: light-dark(#fff, #0f172a);
-  --shadow: light-dark(#0f172a1a, #02061799);
-  --accent-glow: light-dark(#93c5fd, #3b82f6);
-  --secondary-glow: light-dark(#bae6fd, #38bdf8);
-  --rise-glow: light-dark(#6ee7b7, #34d399);
+  --primary: light-dark(var(--cerulean), var(--tropical-teal));
+  --primary-hover: light-dark(var(--yale-blue), var(--ocean-mist));
+  --on-primary: light-dark(var(--panel), var(--bg));
+  --shadow: light-dark(#1028381a, #08141f99);
+  --accent-glow: light-dark(#a6d9e8, var(--bondi-blue));
+  --secondary-glow: light-dark(var(--lime-cream), var(--ocean-mist));
+  --rise-glow: light-dark(var(--light-green), var(--emerald));
   --fall-glow: light-dark(#fda4af, #fb7185);
   --warning-glow: light-dark(#fcd34d, #fbbf24);
   --topbar-height: 64px;
@@ -205,7 +216,7 @@ svg {
   width: 35px;
   height: 35px;
   color: #fff;
-  background: linear-gradient(145deg, #1e40af 16%, #0369a1);
+  background: linear-gradient(145deg, var(--yale-blue) 16%, var(--cerulean));
   box-shadow:
     0 0 18px color-mix(in srgb, var(--accent-glow) 50%, transparent),
     inset 0 1px 0 #ffffff60;
@@ -533,10 +544,9 @@ svg {
 
 .market-hero {
   color-scheme: dark;
-  --hero-grid: #93c5fd26;
-  --hero-glow: #2563eb52;
-  --radar-ink: #67e8f9;
-  --radar-core: #0f172a;
+  --hero-grid: color-mix(in srgb, var(--accent) 15%, transparent);
+  --hero-glow: color-mix(in srgb, var(--bondi-blue) 32%, transparent);
+  --radar-ink: var(--accent-secondary);
   isolation: isolate;
   position: relative;
   display: flex;
@@ -544,21 +554,25 @@ svg {
   min-height: 296px;
   overflow: hidden;
   border-radius: 22px;
-  border-color: #3b82f6;
+  border-color: var(--bondi-blue);
   background:
     radial-gradient(ellipse at 81% 35%, var(--hero-glow), transparent 65%),
-    linear-gradient(112deg, #0f172a 12%, #172554 55%, #164e63 100%);
+    linear-gradient(112deg, var(--panel) 12%, var(--tint) 55%, var(--yale-blue));
   box-shadow:
-    0 14px 34px #0f172a52,
+    0 14px 34px color-mix(in srgb, var(--bg) 32%, transparent),
     0 0 34px color-mix(in srgb, var(--accent-glow) 35%, transparent),
-    inset 0 0 36px #60a5fa33;
+    inset 0 0 36px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .market-hero::before {
   position: absolute;
   inset: -35% -15% -40% 24%;
   background:
-    radial-gradient(ellipse at 64% 30%, #3b82f652, transparent 47%),
-    radial-gradient(ellipse at 90% 75%, #22d3ee40, transparent 54%);
+    radial-gradient(ellipse at 64% 30%, var(--hero-glow), transparent 47%),
+    radial-gradient(
+      ellipse at 90% 75%,
+      color-mix(in srgb, var(--tropical-teal) 25%, transparent),
+      transparent 54%
+    );
   animation: hero-glow-in 3s var(--ease) both;
   pointer-events: none;
   content: '';
@@ -644,7 +658,7 @@ svg {
   letter-spacing: -0.062em;
   text-shadow:
     0 0 30px color-mix(in srgb, var(--accent-glow) 52%, transparent),
-    0 4px 24px #020617;
+    0 4px 24px var(--bg);
 }
 .hero-actions {
   display: flex;
@@ -778,7 +792,7 @@ svg {
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--radar-ink) 75%, transparent);
   border-radius: 50%;
-  background: radial-gradient(circle, var(--hero-glow), transparent 75%), var(--radar-core);
+  background: radial-gradient(circle, var(--hero-glow), transparent 75%), var(--panel);
   box-shadow:
     0 0 32px var(--hero-glow),
     inset 0 0 26px var(--hero-glow);
